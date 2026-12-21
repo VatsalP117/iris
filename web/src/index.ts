@@ -1,10 +1,12 @@
 import { IrisConfig, AutocaptureConfig, BatchConfig, EventPayload } from "./config";
 import { Transport } from "./transport";
 import { initAutoCapture } from "./autocapture";
+import { initErrorCapture } from "./errors";
 import { initVitals } from "./vitals";
-import { generateId, getVisitorIdentity, getSessionId } from "./storage";
+import { generateId, getVisitorIdentity, getSessionId, isBrowser } from "./storage";
 
-const SDK_VERSION = "1.0.0";
+declare const __IRIS_SDK_VERSION__: string | undefined;
+const SDK_VERSION = typeof __IRIS_SDK_VERSION__ !== "undefined" ? __IRIS_SDK_VERSION__ : "1.2.0";
 
 // Module-level state prevents multiple Iris instances from duplicating pageviews.
 let pushStatePatched = false;
@@ -13,11 +15,15 @@ const pageviewInstances = new Set<Iris>();
 export class Iris {
   private transport: Transport;
   private config: IrisConfig;
+  private host: string;
   private isStarted = false;
   private vitalsRunId = 0;
   private originalPushState: typeof history.pushState | null = null;
   private originalReplaceState: typeof history.replaceState | null = null;
   private autocaptureCleanup: (() => void) | null = null;
+  private errorCleanup: (() => void) | null = null;
+  private flags: Record<string, boolean> = {};
+  private reportedFlags = new Set<string>();
   private pendingVisitorEvents = new Map<
     Omit<EventPayload, "vid">,
     ReturnType<typeof getVisitorIdentity>
@@ -25,17 +31,33 @@ export class Iris {
 
   constructor(config: IrisConfig) {
     this.config = {
-      autocapture: false,
+      autocapture: { pageviews: true },
       debug: false,
       timezone: "UTC",
+      respectDNT: false,
+      ignoreBots: true,
       ...config,
     };
+    this.host = (this.config.host || "").replace(/\/+$/, "");
     this.transport = new Transport(this.config);
   }
 
+  private shouldSkipTracking(): boolean {
+    if (!isBrowser()) return true;
+    if (this.config.ignoreBots !== false && typeof navigator !== "undefined" && navigator.webdriver) {
+      return true;
+    }
+    if (this.config.respectDNT && typeof navigator !== "undefined") {
+      const gpc = (navigator as unknown as { globalPrivacyControl?: boolean }).globalPrivacyControl;
+      if (navigator.doNotTrack === "1" || gpc === true) return true;
+    }
+    return false;
+  }
+
   public start() {
-    if (this.isStarted) return;
+    if (this.isStarted || !isBrowser()) return;
     this.isStarted = true;
+    this.transport.start();
     const vitalsRunId = ++this.vitalsRunId;
 
     const ac = this.config.autocapture as AutocaptureConfig | false | undefined;
@@ -47,8 +69,14 @@ export class Iris {
         this.enableHistoryPatch();
       }
     }
-    if (ac && ac.clicks === true) {
-      this.autocaptureCleanup = initAutoCapture(this.track.bind(this));
+    if (ac && (ac.clicks === true || ac.rageClicks === true)) {
+      this.autocaptureCleanup = initAutoCapture(this.track.bind(this), {
+        clicks: ac.clicks === true,
+        rageClicks: ac.rageClicks === true,
+      });
+    }
+    if (ac && ac.errors === true) {
+      this.errorCleanup = initErrorCapture(this.track.bind(this));
     }
     if (ac && ac.webvitals === true) {
       void initVitals((name, props) => {
@@ -63,7 +91,8 @@ export class Iris {
     }
   }
 
-  public track(name: string, props?: object) {
+  public track(name: string, props?: Record<string, any>) {
+    if (this.shouldSkipTracking()) return;
     const visitorIdentity = getVisitorIdentity(this.config.siteId, this.config.timezone!);
     const payload: Omit<EventPayload, "vid"> = {
       id: generateId(),
@@ -74,7 +103,7 @@ export class Iris {
       w: window.innerWidth,
       s: this.config.siteId,
       sid: getSessionId(this.config.siteId),
-      p: props as Record<string, any> | undefined,
+      p: props,
       ts: new Date().toISOString(),
       v: 1,
       sv: SDK_VERSION,
@@ -95,6 +124,36 @@ export class Iris {
           console.error("Iris: Failed to initialize visitor ID", err);
         }
       });
+  }
+
+  /** Loads evaluated feature flags from the Iris Go server for deterministic rollouts. */
+  public async loadFlags(distinctId?: string): Promise<Record<string, boolean>> {
+    if (!isBrowser()) return {};
+    try {
+      const id = distinctId || (await getVisitorIdentity(this.config.siteId, this.config.timezone!).ready);
+      const params = new URLSearchParams({
+        site_id: this.config.siteId,
+        distinct_id: id,
+        pathname: window.location.pathname,
+      });
+      const res = await fetch(`${this.host}/api/flags/evaluate?${params}`);
+      if (!res.ok) return this.flags;
+      const data = (await res.json()) as { flags?: Record<string, boolean> };
+      this.flags = data.flags ?? {};
+      return { ...this.flags };
+    } catch {
+      return { ...this.flags };
+    }
+  }
+
+  /** Returns the evaluated boolean value for a feature flag loaded via loadFlags(). */
+  public isFeatureEnabled(key: string): boolean {
+    const val = Boolean(this.flags[key]);
+    if (!this.reportedFlags.has(key) && isBrowser()) {
+      this.reportedFlags.add(key);
+      this.track("$feature_flag_called", { $flag: key, $value: val });
+    }
+    return val;
   }
 
   private trackPageview() {
@@ -118,12 +177,13 @@ export class Iris {
   };
 
   private attachIdentityLifecycleListeners() {
-    if (this.pendingVisitorEvents.size !== 1) return;
+    if (!isBrowser() || this.pendingVisitorEvents.size !== 1) return;
     document.addEventListener("visibilitychange", this.handleIdentityVisibilityChange);
     window.addEventListener("pagehide", this.flushPendingVisitorEvents);
   }
 
   private removeIdentityLifecycleListeners() {
+    if (!isBrowser()) return;
     document.removeEventListener("visibilitychange", this.handleIdentityVisibilityChange);
     window.removeEventListener("pagehide", this.flushPendingVisitorEvents);
   }
@@ -138,7 +198,7 @@ export class Iris {
   };
 
   private enableHistoryPatch() {
-    if (pushStatePatched) return;
+    if (!isBrowser() || pushStatePatched) return;
     pushStatePatched = true;
     this.originalPushState = history.pushState;
     this.originalReplaceState = history.replaceState;
@@ -162,7 +222,7 @@ export class Iris {
   }
 
   public stop() {
-    if (!this.isStarted) return;
+    if (!this.isStarted || !isBrowser()) return;
     this.isStarted = false;
     this.vitalsRunId++;
 
@@ -172,6 +232,10 @@ export class Iris {
     if (this.autocaptureCleanup) {
       this.autocaptureCleanup();
       this.autocaptureCleanup = null;
+    }
+    if (this.errorCleanup) {
+      this.errorCleanup();
+      this.errorCleanup = null;
     }
 
     if (this.originalPushState) {
@@ -192,4 +256,4 @@ export class Iris {
   }
 }
 
-export type { AutocaptureConfig, BatchConfig, IrisConfig };
+export type { AutocaptureConfig, BatchConfig, EventPayload, IrisConfig };

@@ -20,6 +20,8 @@ import (
 	dashboardembed "github.com/VatsalP117/iris/dashboard"
 	"github.com/VatsalP117/iris/pkg/api"
 	"github.com/VatsalP117/iris/pkg/db"
+	"github.com/VatsalP117/iris/pkg/mcp"
+	sdkembed "github.com/VatsalP117/iris/web"
 )
 
 func main() {
@@ -53,6 +55,13 @@ func main() {
 				log.Fatalf("Failed to apply retention: %v", err)
 			}
 			log.Printf("Iris retention removed %d expired raw events", deleted)
+			return
+		case "mcp":
+			mcpCtx, mcpStop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer mcpStop()
+			if err := mcp.NewServer(sqliteRepo).ServeStdio(mcpCtx, os.Stdin, os.Stdout); err != nil && !errors.Is(err, context.Canceled) {
+				log.Fatalf("Iris MCP server error: %v", err)
+			}
 			return
 		default:
 			log.Fatalf("Unknown command %q", os.Args[1])
@@ -140,6 +149,18 @@ func main() {
 		mux.Handle("/debug/pprof/", http.DefaultServeMux)
 		log.Printf("Iris Reliability Lab profiling enabled on /debug/pprof/")
 	}
+
+	// Drop-in zero-bundler tracker script embedded in binary
+	mux.HandleFunc("/t.js", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		_, _ = w.Write(sdkembed.TrackerJS)
+	})
 
 	// Serve embedded dashboard (single-binary default) or DASHBOARD_DIR override.
 	mux.Handle("/", buildDashboardHandler(os.Getenv("DASHBOARD_DIR")))

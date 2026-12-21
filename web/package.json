@@ -1,8 +1,9 @@
 {
   "name": "iris-analytics",
-  "version": "1.1.0",
-  "description": "Privacy-first, self-hosted web analytics SDK with daily rotating visitor IDs",
+  "version": "1.2.0",
+  "description": "Privacy-first, self-hosted product analytics, Web Vitals, error tracking, and feature flags SDK",
   "license": "MIT",
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/VatsalP117/iris.git",
@@ -17,17 +18,26 @@
     "privacy",
     "self-hosted",
     "web-analytics",
+    "feature-flags",
+    "web-vitals",
     "typescript"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
   "files": [
     "dist",
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm,cjs --dts --minify"
+    "build": "tsup src/index.ts --format esm,cjs --dts --minify --define.__IRIS_SDK_VERSION__='\"1.2.0\"' && tsup src/script.ts --format iife --external web-vitals --minify --no-splitting --out-dir dist --define.__IRIS_SDK_VERSION__='\"1.2.0\"'"
   },
   "devDependencies": {
     "tsup": "^8.0.0",
