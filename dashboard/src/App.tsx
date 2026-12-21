@@ -3,24 +3,28 @@ import { format, subDays, subHours } from "date-fns";
 
 import {
     api,
-    DeviceStat,
+    LiveEvent,
+    OverviewResult,
     PagePerformanceStat,
-    PageStat,
     PerformanceScore,
-    ReferrerStat,
+    QueryFilter,
     SiteStat,
-    SiteTrendResult,
-    StatsResult,
+    SiteSummaryStat,
     VitalDistribution,
     VitalStat,
 } from "./api";
+import { CommandPalette } from "./components/CommandPalette";
 import { DashboardShell, DashboardView } from "./components/DashboardShell";
-import { EmptyState } from "./components/EmptyState";
+import { ErrorsPage } from "./components/ErrorsPage";
 import { EventsPage } from "./components/EventsPage";
+import { FlagsPage } from "./components/FlagsPage";
+import { FunnelsPage } from "./components/FunnelsPage";
+import { LivePage } from "./components/LivePage";
 import { OverviewPage } from "./components/OverviewPage";
-import { SitesPage, SiteSummary } from "./components/SitesPage";
+import { SettingsDialog, ThemeChoice } from "./components/SettingsDialog";
+import { SitesPage } from "./components/SitesPage";
+import { SQLPage } from "./components/SQLPage";
 import { VitalsPage } from "./components/VitalsPage";
-import { buildEmptyBuckets, DayBucket } from "./components/PageviewsChart";
 
 export type PresetKey = "24h" | "7d" | "30d" | "90d";
 
@@ -47,161 +51,304 @@ export const DATE_PRESETS: DatePreset[] = [
 
 const PAGE_TITLES: Record<DashboardView, string> = {
     dashboard: "Overview",
-    sites: "Sites",
+    live: "Live Stream",
     events: "Custom Events",
+    funnels: "Funnels",
     vitals: "Web Vitals",
+    flags: "Feature Flags",
+    errors: "Error Tracking",
+    sql: "IrisQL",
+    sites: "Sites",
 };
+
+const VALID_VIEWS = new Set<DashboardView>(["dashboard", "live", "events", "funnels", "vitals", "flags", "errors", "sql", "sites"]);
+const VALID_PRESETS = new Set<PresetKey>(["24h", "7d", "30d", "90d"]);
+
+function readInitialURLState() {
+    const params = new URLSearchParams(window.location.search);
+    const rawView = params.get("view") as DashboardView | null;
+    const rawPreset = params.get("range") as PresetKey | null;
+    return {
+        view: rawView && VALID_VIEWS.has(rawView) ? rawView : ("dashboard" as DashboardView),
+        preset: rawPreset && VALID_PRESETS.has(rawPreset) ? rawPreset : ("30d" as PresetKey),
+        siteId: params.get("site") ?? "",
+        filter: {
+            page: params.get("page") || undefined,
+            referrer: params.get("referrer") || undefined,
+            device: params.get("device") || undefined,
+            compare: params.get("compare") === "1",
+        } as QueryFilter,
+    };
+}
 
 function buildWindow(preset: PresetKey): DateWindow {
     const config = DATE_PRESETS.find((item) => item.key === preset) ?? DATE_PRESETS[2];
     const to = new Date();
     const from = config.unit === "hours" ? subHours(to, config.amount) : subDays(to, config.amount);
-
     return {
         from,
         to,
-        queryFrom: config.unit === "hours"
-            ? format(from, "yyyy-MM-dd'T'HH:mm:ssxxx")
-            : format(from, "yyyy-MM-dd"),
-        queryTo: config.unit === "hours"
-            ? format(to, "yyyy-MM-dd'T'HH:mm:ssxxx")
-            : format(to, "yyyy-MM-dd"),
+        queryFrom: config.unit === "hours" ? format(from, "yyyy-MM-dd'T'HH:mm:ssxxx") : format(from, "yyyy-MM-dd"),
+        queryTo: config.unit === "hours" ? format(to, "yyyy-MM-dd'T'HH:mm:ssxxx") : format(to, "yyyy-MM-dd"),
     };
 }
 
+function readStoredTheme(): ThemeChoice {
+    try {
+        const s = localStorage.getItem("iris-color-scheme");
+        if (s === "light" || s === "dark") return s;
+    } catch {
+        // ignore
+    }
+    return "system";
+}
+
+function applyThemeChoice(choice: ThemeChoice) {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) {
+        meta.setAttribute("content", choice === "system" ? "light dark" : choice);
+    }
+    try {
+        if (choice === "system") localStorage.removeItem("iris-color-scheme");
+        else localStorage.setItem("iris-color-scheme", choice);
+    } catch {
+        // ignore
+    }
+}
+
 export default function App() {
-    const [view, setView] = useState<DashboardView>("dashboard");
+    const initial = readInitialURLState();
+    const [view, setView] = useState<DashboardView>(initial.view);
+    const [preset, setPreset] = useState<PresetKey>(initial.preset);
+    const [dateWindow, setDateWindow] = useState<DateWindow>(() => buildWindow(initial.preset));
+    const [filter, setFilter] = useState<QueryFilter>(initial.filter);
+
     const [sites, setSites] = useState<SiteStat[]>([]);
     const [sitesLoading, setSitesLoading] = useState(true);
+    const [sitesError, setSitesError] = useState("");
     const [selectedSite, setSelectedSite] = useState<SiteStat | null>(null);
-    const [preset, setPreset] = useState<PresetKey>("30d");
-    const [dateWindow, setDateWindow] = useState<DateWindow>(() => buildWindow("30d"));
-    const [stats, setStats] = useState<StatsResult | null>(null);
-    const [siteTrend, setSiteTrend] = useState<SiteTrendResult | null>(null);
-    const [pages, setPages] = useState<PageStat[]>([]);
-    const [referrers, setReferrers] = useState<ReferrerStat[]>([]);
+
+    const [overview, setOverview] = useState<OverviewResult | null>(null);
     const [vitals, setVitals] = useState<VitalStat[]>([]);
     const [vitalDistributions, setVitalDistributions] = useState<VitalDistribution[]>([]);
     const [pagePerformance, setPagePerformance] = useState<PagePerformanceStat[]>([]);
     const [performanceScore, setPerformanceScore] = useState<PerformanceScore | null>(null);
-    const [devices, setDevices] = useState<DeviceStat[]>([]);
-    const [pageviews, setPageviews] = useState<DayBucket[]>([]);
-    const [visitors, setVisitors] = useState<DayBucket[]>([]);
-    const [sessions, setSessions] = useState<DayBucket[]>([]);
-    const [siteSummaries, setSiteSummaries] = useState<Record<string, SiteSummary>>({});
+    const [siteSummaries, setSiteSummaries] = useState<SiteSummaryStat[]>([]);
+
     const [loading, setLoading] = useState(false);
+    const [dataError, setDataError] = useState("");
+    const [theme, setTheme] = useState<ThemeChoice>(readStoredTheme);
+    const [cmdOpen, setCmdOpen] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+
+    // Real-time SSE live state
+    const [activeNow, setActiveNow] = useState(0);
+    const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
+    const [sseConnected, setSseConnected] = useState(false);
+
     const abortRef = useRef<AbortController | null>(null);
+    const preferredSiteIdRef = useRef(initial.siteId);
 
+    // Sync state to URL query params (shareable deep links + refresh persistence)
     useEffect(() => {
-        api.sites()
-            .then((items) => {
-                const nextSites = items ?? [];
-                setSites(nextSites);
-                setSelectedSite(nextSites[0] ?? null);
-            })
-            .catch((error) => console.error("Iris: failed to fetch sites", error))
-            .finally(() => setSitesLoading(false));
-    }, []);
+        const params = new URLSearchParams();
+        if (view !== "dashboard") params.set("view", view);
+        if (preset !== "30d") params.set("range", preset);
+        if (selectedSite?.site_id) params.set("site", selectedSite.site_id);
+        if (filter.page) params.set("page", filter.page);
+        if (filter.referrer) params.set("referrer", filter.referrer);
+        if (filter.device) params.set("device", filter.device);
+        if (filter.compare) params.set("compare", "1");
+        const qs = params.toString();
+        const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+        window.history.replaceState(null, "", nextUrl);
+    }, [filter, preset, selectedSite?.site_id, view]);
 
-    const fetchAnalytics = useCallback(async (siteId: string, range: DateWindow) => {
-        abortRef.current?.abort();
-        const controller = new AbortController();
-        abortRef.current = controller;
-        setLoading(true);
-
-        try {
-            const [
-                nextTrend,
-                nextPages,
-                nextReferrers,
-                nextVitals,
-                nextVitalDistributions,
-                nextPagePerformance,
-                nextPerformanceScore,
-                nextDevices,
-                nextPageviews,
-                nextVisitors,
-                nextSessions,
-            ] = await Promise.all([
-                api.siteTrends(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.pages(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.referrers(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.vitals(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.vitalDistributions(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.pagePerformance(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.performanceScore(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.devices(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.timeseries(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.uniqueVisitorsTimeseries(siteId, range.queryFrom, range.queryTo, controller.signal),
-                api.sessionsTimeseries(siteId, range.queryFrom, range.queryTo, controller.signal),
-            ]);
-
-            setStats(nextTrend.current);
-            setSiteTrend(nextTrend);
-            setPages(nextPages ?? []);
-            setReferrers(nextReferrers ?? []);
-            setVitals(nextVitals ?? []);
-            setVitalDistributions(nextVitalDistributions ?? []);
-            setPagePerformance(nextPagePerformance ?? []);
-            setPerformanceScore(nextPerformanceScore);
-            setDevices(nextDevices ?? []);
-            setPageviews(nextPageviews ?? []);
-            setVisitors(nextVisitors ?? []);
-            setSessions(nextSessions ?? []);
-        } catch (error) {
-            if (error instanceof DOMException && error.name === "AbortError") return;
-            console.error("Iris: failed to fetch analytics", error);
-        } finally {
-            if (!controller.signal.aborted) setLoading(false);
-        }
-    }, []);
-
+    // Sync cross-tab theme storage events
     useEffect(() => {
-        if (selectedSite) {
-            fetchAnalytics(selectedSite.site_id, dateWindow);
-        }
-    }, [dateWindow, fetchAnalytics, selectedSite]);
-
-    useEffect(() => {
-        if (view !== "sites" || sites.length === 0) return;
-
-        let cancelled = false;
-        Promise.all(
-            sites.map(async (site) => {
-                const summary = await api.siteTrends(site.site_id, dateWindow.queryFrom, dateWindow.queryTo);
-                return [site.site_id, summary] as const;
-            }),
-        )
-            .then((entries) => {
-                if (!cancelled) setSiteSummaries(Object.fromEntries(entries));
-            })
-            .catch((error) => console.error("Iris: failed to fetch site summaries", error));
-
-        return () => {
-            cancelled = true;
+        const onStorage = (e: StorageEvent) => {
+            if (e.key === "iris-color-scheme") {
+                const next = readStoredTheme();
+                setTheme(next);
+                applyThemeChoice(next);
+            }
         };
-    }, [dateWindow, sites, view]);
+        window.addEventListener("storage", onStorage);
+        return () => window.removeEventListener("storage", onStorage);
+    }, []);
 
-    function handlePreset(nextPreset: PresetKey) {
+    const handleThemeChange = useCallback((choice: ThemeChoice) => {
+        setTheme(choice);
+        applyThemeChoice(choice);
+    }, []);
+
+    const toggleTheme = useCallback(() => {
+        const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const currentlyDark = theme === "dark" || (theme === "system" && systemDark);
+        const targetDark = !currentlyDark;
+        if (targetDark === systemDark) handleThemeChange("system");
+        else handleThemeChange(targetDark ? "dark" : "light");
+    }, [handleThemeChange, theme]);
+
+    // Load sites list
+    const loadSites = useCallback(async () => {
+        setSitesLoading(true);
+        setSitesError("");
+        try {
+            const items = (await api.sites()) ?? [];
+            setSites(items);
+            setSelectedSite((prev) => {
+                const targetId = prev?.site_id || preferredSiteIdRef.current;
+                return items.find((s) => s.site_id === targetId) ?? items[0] ?? null;
+            });
+        } catch (err) {
+            setSitesError(err instanceof Error ? err.message : "Unable to reach Iris backend");
+        } finally {
+            setSitesLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadSites();
+    }, [loadSites]);
+
+    // Real-time SSE connection for selected site
+    useEffect(() => {
+        if (!selectedSite) return;
+        const es = new EventSource(`/api/live?site_id=${encodeURIComponent(selectedSite.site_id)}`);
+        es.onopen = () => setSseConnected(true);
+        es.onerror = () => setSseConnected(false);
+        es.addEventListener("init", (e) => {
+            try {
+                const payload = JSON.parse((e as MessageEvent).data);
+                setActiveNow(payload.active_now ?? 0);
+                setLiveEvents((payload.recent ?? []).slice().reverse());
+                setSseConnected(true);
+            } catch {
+                // ignore
+            }
+        });
+        es.addEventListener("event", (e) => {
+            try {
+                const payload = JSON.parse((e as MessageEvent).data);
+                if (typeof payload.active_now === "number") setActiveNow(payload.active_now);
+                if (payload.event) setLiveEvents((prev) => [payload.event, ...prev].slice(0, 60));
+            } catch {
+                // ignore
+            }
+        });
+        es.addEventListener("pulse", (e) => {
+            try {
+                const payload = JSON.parse((e as MessageEvent).data);
+                if (typeof payload.active_now === "number") setActiveNow(payload.active_now);
+            } catch {
+                // ignore
+            }
+        });
+        return () => {
+            es.close();
+            setSseConnected(false);
+        };
+    }, [selectedSite]);
+
+    // View-scoped fetching (1 request for Overview, 1 request for Sites — kills 11-request storm!)
+    const fetchActiveView = useCallback(async () => {
+        abortRef.current?.abort();
+        const ctrl = new AbortController();
+        abortRef.current = ctrl;
+        setDataError("");
+
+        if (view === "sites") {
+            setLoading(true);
+            try {
+                const res = await api.sitesSummary(dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal);
+                setSiteSummaries(res ?? []);
+            } catch (err) {
+                if (err instanceof DOMException && err.name === "AbortError") return;
+                setDataError(err instanceof Error ? err.message : "Failed to load site summaries");
+            } finally {
+                if (!ctrl.signal.aborted) setLoading(false);
+            }
+            return;
+        }
+
+        if (!selectedSite) return;
+
+        if (view === "dashboard") {
+            setLoading(true);
+            try {
+                const res = await api.overview(
+                    selectedSite.site_id,
+                    dateWindow.queryFrom,
+                    dateWindow.queryTo,
+                    { ...filter, granularity: preset === "24h" ? "hour" : "day" },
+                    ctrl.signal,
+                );
+                setOverview(res);
+                setActiveNow(res.active_now);
+            } catch (err) {
+                if (err instanceof DOMException && err.name === "AbortError") return;
+                setDataError(err instanceof Error ? err.message : "Failed to load overview");
+            } finally {
+                if (!ctrl.signal.aborted) setLoading(false);
+            }
+            return;
+        }
+
+        if (view === "vitals") {
+            setLoading(true);
+            try {
+                const results = await Promise.allSettled([
+                    api.vitals(selectedSite.site_id, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+                    api.vitalDistributions(selectedSite.site_id, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+                    api.pagePerformance(selectedSite.site_id, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+                    api.performanceScore(selectedSite.site_id, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+                ]);
+                if (results[0].status === "fulfilled") setVitals(results[0].value ?? []);
+                if (results[1].status === "fulfilled") setVitalDistributions(results[1].value ?? []);
+                if (results[2].status === "fulfilled") setPagePerformance(results[2].value ?? []);
+                if (results[3].status === "fulfilled") setPerformanceScore(results[3].value);
+            } catch (err) {
+                if (err instanceof DOMException && err.name === "AbortError") return;
+                setDataError(err instanceof Error ? err.message : "Failed to load Web Vitals");
+            } finally {
+                if (!ctrl.signal.aborted) setLoading(false);
+            }
+        }
+    }, [dateWindow.queryFrom, dateWindow.queryTo, filter, preset, selectedSite, view]);
+
+    useEffect(() => {
+        fetchActiveView();
+        return () => abortRef.current?.abort();
+    }, [fetchActiveView]);
+
+    const handlePreset = useCallback((nextPreset: PresetKey) => {
         setPreset(nextPreset);
         setDateWindow(buildWindow(nextPreset));
-    }
+    }, []);
 
-    function handleSiteChange(siteId: string) {
-        const nextSite = sites.find((site) => site.site_id === siteId) ?? null;
-        setSelectedSite(nextSite);
-    }
+    // Global keyboard shortcuts (Cmd+K, D theme, R refresh, 1-4 date range)
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                setCmdOpen((v) => !v);
+                return;
+            }
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-    function handleRefresh() {
-        setDateWindow(buildWindow(preset));
-    }
-
-    function handleViewChange(nextView: DashboardView) {
-        setView(nextView);
-    }
-
-    const emptyBuckets = buildEmptyBuckets(dateWindow.from, dateWindow.to);
-    const hasSites = sites.length > 0;
+            if (e.key.toLowerCase() === "d") toggleTheme();
+            else if (e.key.toLowerCase() === "r") setDateWindow(buildWindow(preset));
+            else if (e.key === "1") handlePreset("24h");
+            else if (e.key === "2") handlePreset("7d");
+            else if (e.key === "3") handlePreset("30d");
+            else if (e.key === "4") handlePreset("90d");
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [handlePreset, preset, toggleTheme]);
 
     return (
         <DashboardShell
@@ -211,54 +358,81 @@ export default function App() {
             selectedSiteId={selectedSite?.site_id ?? ""}
             preset={preset}
             loading={loading}
-            onNavigate={handleViewChange}
-            onSiteChange={handleSiteChange}
+            activeNow={activeNow}
+            onNavigate={setView}
+            onSiteChange={(id) => {
+                const found = sites.find((s) => s.site_id === id) ?? null;
+                setSelectedSite(found);
+                setFilter({});
+            }}
             onPresetChange={handlePreset}
-            onRefresh={handleRefresh}
+            onRefresh={() => setDateWindow(buildWindow(preset))}
+            onOpenCommand={() => setCmdOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onToggleTheme={toggleTheme}
         >
-            {sitesLoading ? (
-                <div className="page-state">
-                    <span className="spinner" />
-                    <strong>Loading your sites</strong>
+            {(sitesError || dataError) && (
+                <div className="error-banner" style={{ marginBottom: 16 }}>
+                    <span>{sitesError || dataError}</span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => (sitesError ? loadSites() : fetchActiveView())}>
+                        Retry
+                    </button>
                 </div>
-            ) : !hasSites ? (
-                <EmptyState
-                    eyebrow="Start here"
-                    title="Your analytics start here."
-                    description="Connect one site and Iris will turn its first anonymous signal into a calm, useful workspace. No cookies, no personal profiles, no noise."
-                    code="npm install iris-analytics"
-                    steps={[
-                        { title: "Install", description: "Add the tiny Iris SDK to your site." },
-                        { title: "Connect", description: "Point it at your self-hosted endpoint." },
-                        { title: "Observe", description: "Watch the first privacy-safe signal arrive." },
-                    ]}
+            )}
+
+            {sitesLoading ? (
+                <div className="page-stack">
+                    <div className="skeleton" style={{ height: 120 }} />
+                    <div className="skeleton" style={{ height: 280 }} />
+                </div>
+            ) : sites.length === 0 && view !== "sites" ? (
+                <section className="empty-box">
+                    <span className="badge badge-primary">Single Binary · SQLite Ready</span>
+                    <h2>Register your first site to start capturing signal.</h2>
+                    <p>
+                        One Go binary. One SQLite file. Zero cookies. Register a site in the Sites tab (with your <code>IRIS_ADMIN_TOKEN</code>) to get your drop-in <code>&lt;script&gt;</code> tag and TypeScript SDK snippet.
+                    </p>
+                    <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+                        <button type="button" className="btn btn-primary" onClick={() => setView("sites")}>
+                            Open Sites Manager →
+                        </button>
+                        <button type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>
+                            Configure Admin Token
+                        </button>
+                    </div>
+                </section>
+            ) : view === "sites" ? (
+                <SitesPage
+                    summaries={siteSummaries}
+                    selectedSiteId={selectedSite?.site_id ?? ""}
+                    loading={loading}
+                    onOpenSite={(id) => {
+                        const found = sites.find((s) => s.site_id === id) ?? null;
+                        setSelectedSite(found);
+                        setView("dashboard");
+                    }}
+                    onSitesChanged={() => {
+                        loadSites();
+                        fetchActiveView();
+                    }}
+                    onOpenSettings={() => setSettingsOpen(true)}
                 />
             ) : selectedSite && view === "dashboard" ? (
                 <OverviewPage
-                    stats={stats}
-                    siteTrend={siteTrend}
-                    pages={pages}
-                    referrers={referrers}
-                    devices={devices}
-                    pageviews={pageviews.length ? pageviews : emptyBuckets}
-                    visitors={visitors.length ? visitors : emptyBuckets}
-                    sessions={sessions.length ? sessions : emptyBuckets}
-                    dateWindow={dateWindow}
+                    siteId={selectedSite.site_id}
+                    overview={overview}
+                    filter={filter}
                     loading={loading}
+                    onFilterChange={setFilter}
+                    onAnnotationCreated={fetchActiveView}
                 />
-            ) : view === "sites" ? (
-                <SitesPage
-                    sites={sites}
-                    summaries={siteSummaries}
-                    selectedSiteId={selectedSite?.site_id ?? ""}
-                    onOpenSite={(siteId) => {
-                        handleSiteChange(siteId);
-                        setView("dashboard");
-                    }}
-                />
+            ) : selectedSite && view === "live" ? (
+                <LivePage site={selectedSite} activeNow={activeNow} events={liveEvents} connected={sseConnected} />
             ) : selectedSite && view === "events" ? (
                 <EventsPage site={selectedSite} dateWindow={dateWindow} />
-            ) : selectedSite ? (
+            ) : selectedSite && view === "funnels" ? (
+                <FunnelsPage site={selectedSite} dateWindow={dateWindow} />
+            ) : selectedSite && view === "vitals" ? (
                 <VitalsPage
                     vitals={vitals}
                     distributions={vitalDistributions}
@@ -266,7 +440,34 @@ export default function App() {
                     score={performanceScore}
                     loading={loading}
                 />
+            ) : selectedSite && view === "flags" ? (
+                <FlagsPage site={selectedSite} />
+            ) : selectedSite && view === "errors" ? (
+                <ErrorsPage site={selectedSite} dateWindow={dateWindow} />
+            ) : selectedSite && view === "sql" ? (
+                <SQLPage site={selectedSite} />
             ) : null}
+
+            <CommandPalette
+                open={cmdOpen}
+                sites={sites}
+                onClose={() => setCmdOpen(false)}
+                onNavigate={setView}
+                onSiteChange={(id) => {
+                    const found = sites.find((s) => s.site_id === id) ?? null;
+                    setSelectedSite(found);
+                }}
+                onPresetChange={handlePreset}
+                onToggleTheme={toggleTheme}
+                onOpenSettings={() => setSettingsOpen(true)}
+            />
+
+            <SettingsDialog
+                open={settingsOpen}
+                theme={theme}
+                onThemeChange={handleThemeChange}
+                onClose={() => setSettingsOpen(false)}
+            />
         </DashboardShell>
     );
 }

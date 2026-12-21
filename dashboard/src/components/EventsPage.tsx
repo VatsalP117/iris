@@ -1,260 +1,242 @@
 import { useEffect, useMemo, useState } from "react";
-import { format, parseISO } from "date-fns";
-import {
-    Area,
-    AreaChart,
-    CartesianGrid,
-    ResponsiveContainer,
-    Tooltip,
-    XAxis,
-    YAxis,
-} from "recharts";
-
-import type { DateWindow } from "../App";
-import {
-    api,
-    CustomEventsResult,
-    CustomEventTimeSeriesBucket,
-    SiteStat,
-} from "../api";
+import { api, CustomEventsResult, CustomEventTimeSeriesBucket, PropertyBreakdown, SiteStat } from "../api";
+import { DateWindow } from "../App";
 import { Icon } from "./Icon";
-import { EmptyState } from "./EmptyState";
+import { ChartPoint, SparkAreaChart } from "./SparkAreaChart";
 
 interface Props {
     site: SiteStat;
     dateWindow: DateWindow;
 }
 
-function formatChange(value: number): string {
-    return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
-}
-
 export function EventsPage({ site, dateWindow }: Props) {
-    const [query, setQuery] = useState("");
-    const [result, setResult] = useState<CustomEventsResult | null>(null);
-    const [selectedEvent, setSelectedEvent] = useState("");
+    const [data, setData] = useState<CustomEventsResult | null>(null);
+    const [selectedEvent, setSelectedEvent] = useState<string>("");
     const [series, setSeries] = useState<CustomEventTimeSeriesBucket[]>([]);
+    const [properties, setProperties] = useState<PropertyBreakdown[]>([]);
+    const [search, setSearch] = useState("");
     const [loading, setLoading] = useState(true);
+    const [copied, setCopied] = useState(false);
 
     useEffect(() => {
-        const controller = new AbortController();
+        const ctrl = new AbortController();
         setLoading(true);
-        api.customEvents(site.site_id, dateWindow.queryFrom, dateWindow.queryTo, controller.signal)
-            .then((data) => {
-                setResult(data);
-                setSelectedEvent((current) => {
-                    if (data.events.some((event) => event.event_name === current)) return current;
-                    return data.events[0]?.event_name ?? "";
-                });
+        setSelectedEvent("");
+        setSeries([]);
+        setProperties([]);
+
+        api.customEvents(site.site_id, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal)
+            .then((res) => {
+                setData(res);
+                if (res.events.length > 0) setSelectedEvent(res.events[0].event_name);
             })
-            .catch((error) => {
-                if (error instanceof DOMException && error.name === "AbortError") return;
-                console.error("Iris: failed to fetch custom events", error);
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoading(false);
-            });
-        return () => controller.abort();
+            .catch((e) => { if (e?.name !== "AbortError") console.error(e); })
+            .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
+
+        return () => ctrl.abort();
     }, [dateWindow.queryFrom, dateWindow.queryTo, site.site_id]);
 
     useEffect(() => {
-        if (!selectedEvent) {
-            setSeries([]);
-            return;
-        }
-        const controller = new AbortController();
-        api.customEventTimeseries(
-            site.site_id,
-            selectedEvent,
-            dateWindow.queryFrom,
-            dateWindow.queryTo,
-            controller.signal,
-        )
-            .then(setSeries)
-            .catch((error) => {
-                if (error instanceof DOMException && error.name === "AbortError") return;
-                console.error("Iris: failed to fetch custom event time series", error);
-            });
-        return () => controller.abort();
+        if (!selectedEvent) return;
+        const ctrl = new AbortController();
+        Promise.all([
+            api.customEventTimeseries(site.site_id, selectedEvent, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+            api.customEventProperties(site.site_id, selectedEvent, dateWindow.queryFrom, dateWindow.queryTo, ctrl.signal),
+        ])
+            .then(([ts, props]) => {
+                setSeries(ts ?? []);
+                setProperties(props ?? []);
+            })
+            .catch((e) => { if (e?.name !== "AbortError") console.error(e); });
+        return () => ctrl.abort();
     }, [dateWindow.queryFrom, dateWindow.queryTo, selectedEvent, site.site_id]);
 
     const filteredEvents = useMemo(() => {
-        const normalized = query.trim().toLowerCase();
-        if (!normalized) return result?.events ?? [];
-        return (result?.events ?? []).filter((event) => event.event_name.toLowerCase().includes(normalized));
-    }, [query, result]);
+        const q = search.trim().toLowerCase();
+        return (data?.events ?? []).filter((e) => !q || e.event_name.toLowerCase().includes(q));
+    }, [data, search]);
 
-    const installCommand = "npm install iris-analytics";
-    const snippet = `import Iris from "iris-analytics";
+    const chartPoints = useMemo<ChartPoint[]>(() =>
+        series.map((b) => ({
+            date: b.date,
+            label: b.date.slice(5),
+            pageviews: b.count,
+            visitors: 0,
+            sessions: 0,
+        })), [series]);
+
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8080";
+    const sdkSnippet = `import { Iris } from "iris-analytics";
 
 const iris = new Iris({
-    siteId: "${site.site_id}",
-    endpoint: "/api/events"
+  host: "${origin}",
+  siteId: "${site.site_id}",
+  autocapture: { pageviews: true, webvitals: true },
 });
+iris.start();
 
-iris.track("user_signup_completed", {
-    plan: "enterprise",
-    referrer: "google_search"
+iris.track("checkout_completed", {
+  plan: "pro",
+  billing: "annual",
 });`;
-
-    const summary = result?.summary;
-    const selectedStat = result?.events.find((event) => event.event_name === selectedEvent);
-    const hasEvents = (result?.events.length ?? 0) > 0;
 
     return (
         <div className="page-stack">
-            <section className="events-toolbar">
-                <div>
-                    <span className="eyebrow">Behavior</span>
-                    <h2>Event intelligence</h2>
-                    <p>Understand product actions without collecting personal data.</p>
-                </div>
-                <label className="search-field">
-                    <Icon name="search" size={17} />
-                    <span className="sr-only">Search events</span>
-                    <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Quick search..." />
-                </label>
-            </section>
-
-            <section className="event-summary-grid" aria-label="Custom event summary">
+            <section className="metric-grid metric-grid-3">
                 <article className="metric-card">
-                    <div className="metric-card-heading"><span>Total Events</span><Icon name="activity" size={16} /></div>
-                    <strong>{loading ? "—" : (summary?.total_events ?? 0).toLocaleString()}</strong>
-                    <small className={(summary?.change_percent ?? 0) >= 0 ? "positive" : "negative"}>
-                        {summary ? `${formatChange(summary.change_percent)} vs previous period` : "No comparison available"}
+                    <div className="metric-card-heading"><span>Total Events</span><Icon name="activity" size={14} /></div>
+                    <strong>{loading && !data ? "—" : (data?.summary.total_events ?? 0).toLocaleString()}</strong>
+                    <small className={(data?.summary.change_percent ?? 0) >= 0 ? "delta-up" : "delta-down"}>
+                        {(data?.summary.change_percent ?? 0) >= 0 ? "+" : ""}{(data?.summary.change_percent ?? 0).toFixed(1)}% vs previous
                     </small>
                 </article>
                 <article className="metric-card">
-                    <div className="metric-card-heading"><span>Unique Users</span><Icon name="users" size={16} /></div>
-                    <strong>{loading ? "—" : (summary?.unique_users ?? 0).toLocaleString()}</strong>
-                    <small>Privacy-safe visitor identifiers</small>
+                    <div className="metric-card-heading"><span>Unique Users</span><Icon name="users" size={14} /></div>
+                    <strong>{loading && !data ? "—" : (data?.summary.unique_users ?? 0).toLocaleString()}</strong>
+                    <small>Triggered at least one custom event</small>
                 </article>
                 <article className="metric-card">
-                    <div className="metric-card-heading"><span>Conversion Rate</span><Icon name="trend" size={16} /></div>
-                    <strong>{loading ? "—" : `${(summary?.conversion_rate ?? 0).toFixed(1)}%`}</strong>
-                    <small>Sessions with at least one custom event</small>
+                    <div className="metric-card-heading"><span>Session Conversion</span><Icon name="trend" size={14} /></div>
+                    <strong>{loading && !data ? "—" : `${(data?.summary.conversion_rate ?? 0).toFixed(1)}%`}</strong>
+                    <small>Sessions with ≥1 custom event</small>
                 </article>
             </section>
 
-            <section className="event-trends-card card">
-                <div className="event-trends-heading">
-                    <div>
-                        <h3>Event Trends</h3>
-                        <p>{selectedEvent || "Select an event below"} · selected date range</p>
+            {selectedEvent && (
+                <section className="card">
+                    <div className="card-header">
+                        <div>
+                            <h2>Event Trend: <span className="mono">{selectedEvent}</span></h2>
+                            <p className="card-subtitle">Daily volume for selected custom event</p>
+                        </div>
                     </div>
-                    <div>
-                        <span>Total events</span>
-                        <strong>{selectedStat?.total_count.toLocaleString() ?? "—"}</strong>
+                    <div className="card-body">
+                        <SparkAreaChart data={chartPoints} showPageviews showVisitors={false} singleSeriesLabel={selectedEvent} height={240} />
                     </div>
-                </div>
-                {loading ? (
-                    <div className="events-empty-chart"><span className="spinner" /></div>
-                ) : hasEvents ? (
-                    <div className="event-chart">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={series} margin={{ top: 12, right: 12, left: -24, bottom: 0 }}>
-                                <defs>
-                                    <linearGradient id="eventArea" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor="#4f46e5" stopOpacity={0.3} />
-                                        <stop offset="100%" stopColor="#4f46e5" stopOpacity={0} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid vertical={false} stroke="var(--outline)" strokeDasharray="3 3" />
-                                <XAxis
-                                    axisLine={false}
-                                    dataKey="date"
-                                    tick={{ fill: "var(--text-subtle)", fontFamily: "var(--font-mono)", fontSize: 10 }}
-                                    tickFormatter={(value) => format(parseISO(value), "MMM d")}
-                                    tickLine={false}
-                                />
-                                <YAxis
-                                    allowDecimals={false}
-                                    axisLine={false}
-                                    tick={{ fill: "var(--text-subtle)", fontFamily: "var(--font-mono)", fontSize: 10 }}
-                                    tickLine={false}
-                                />
-                                <Tooltip
-                                    labelFormatter={(value) => format(parseISO(String(value)), "MMM d, yyyy")}
-                                    formatter={(value) => [Number(value).toLocaleString(), "Events"]}
-                                />
-                                <Area
-                                    activeDot={{ fill: "#3525cd", r: 4, strokeWidth: 0 }}
-                                    dataKey="count"
-                                    dot={false}
-                                    fill="url(#eventArea)"
-                                    stroke="#4f46e5"
-                                    strokeWidth={2}
-                                    type="monotone"
-                                />
-                            </AreaChart>
-                        </ResponsiveContainer>
-                    </div>
-                ) : (
-                    <EmptyState
-                        compact
-                        eyebrow="Awaiting a signal"
-                        title="Your first event becomes a story."
-                        description="Name the product moment you care about. Iris will chart it here without building a profile of the person behind it."
-                        code={'iris.track("signup_completed");'}
-                        steps={[
-                            { title: "Name it", description: "Choose one meaningful product action." },
-                            { title: "Track it", description: "Send a small, anonymous event." },
-                            { title: "Learn", description: "See its trend and conversion signal." },
-                        ]}
-                    />
-                )}
-            </section>
+                </section>
+            )}
 
-            <section className="events-lower-grid">
-                <article className="card tracked-events-card">
+            <div className="grid-2">
+                {/* Tracked Events Table */}
+                <section className="card">
                     <div className="card-header">
                         <div>
                             <h3>Tracked Events</h3>
-                            <p>Custom product actions recorded for this site</p>
+                            <p className="card-subtitle">Select an event to inspect properties & trend</p>
                         </div>
+                        <input
+                            type="search"
+                            className="input"
+                            style={{ maxWidth: 200 }}
+                            placeholder="Filter events…"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                        />
                     </div>
-                    <div className="event-table-head">
-                        <span>Event name</span>
-                        <span>Total count</span>
-                        <span>Unique users</span>
-                        <span>Trend</span>
+                    <div className="table-wrapper" tabIndex={0} role="region" aria-label="Tracked events">
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Event Name</th>
+                                    <th className="num">Count</th>
+                                    <th className="num">Users</th>
+                                    <th className="num">Trend</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filteredEvents.map((ev) => (
+                                    <tr
+                                        key={ev.event_name}
+                                        className={`clickable ${selectedEvent === ev.event_name ? "active-row" : ""}`}
+                                        onClick={() => setSelectedEvent(ev.event_name)}
+                                    >
+                                        <td className="mono">{ev.event_name}</td>
+                                        <td className="num">{ev.total_count.toLocaleString()}</td>
+                                        <td className="num">{ev.unique_users.toLocaleString()}</td>
+                                        <td className={`num ${ev.change_percent >= 0 ? "delta-up" : "delta-down"}`}>
+                                            {ev.change_percent >= 0 ? "+" : ""}{ev.change_percent.toFixed(1)}%
+                                        </td>
+                                    </tr>
+                                ))}
+                                {!loading && filteredEvents.length === 0 && (
+                                    <tr>
+                                        <td colSpan={4} style={{ padding: 28, textAlign: "center", color: "var(--text-muted)" }}>
+                                            No custom events yet. Call <code>iris.track("signup")</code> or add <code>data-iris-event</code> to any button.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
                     </div>
-                    {filteredEvents.length > 0 ? (
-                        <div className="event-table-body">
-                            {filteredEvents.map((event) => (
-                                <button
-                                    className={event.event_name === selectedEvent ? "active" : ""}
-                                    key={event.event_name}
-                                    onClick={() => setSelectedEvent(event.event_name)}
-                                >
-                                    <span>{event.event_name}</span>
-                                    <span>{event.total_count.toLocaleString()}</span>
-                                    <span>{event.unique_users.toLocaleString()}</span>
-                                    <span className={event.change_percent >= 0 ? "up" : "down"}>
-                                        {formatChange(event.change_percent)}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                    ) : (
-                        <div className="table-empty">
-                            <Icon name="calendar" size={24} />
-                            <strong>{query ? "No matching events" : "Waiting for your first event"}</strong>
-                            <p>{query ? "Try another event name." : "Use the implementation snippet to start tracking conversions and product behavior."}</p>
-                        </div>
-                    )}
-                </article>
+                </section>
 
-                <article className="sdk-card">
-                    <div className="sdk-card-header">
-                        <div><span /><span /><span /></div>
-                        <strong><Icon name="code" size={15} /> SDK Implementation</strong>
+                {/* NEW: Event Property Breakdowns */}
+                <section className="card">
+                    <div className="card-header">
+                        <div>
+                            <h3>Property Breakdowns</h3>
+                            <p className="card-subtitle">
+                                {selectedEvent ? `JSON properties captured on ${selectedEvent}` : "Select a custom event to inspect properties"}
+                            </p>
+                        </div>
                     </div>
-                    <pre><code><span className="code-comment"># Install the SDK</span>{"\n"}<span className="code-command">{installCommand}</span>{"\n\n"}{snippet}</code></pre>
-                    <button onClick={() => navigator.clipboard?.writeText(snippet)}>
-                        Copy implementation
+                    <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                        {properties.length === 0 ? (
+                            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
+                                {selectedEvent
+                                    ? `No JSON properties recorded on "${selectedEvent}" yet. Pass an object as the second argument to iris.track().`
+                                    : "Select an event from the table to inspect its properties."}
+                            </p>
+                        ) : (
+                            properties.map((prop) => (
+                                <div key={prop.key}>
+                                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                                        <strong className="mono" style={{ fontSize: 12.5 }}>{prop.key}</strong>
+                                        <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{prop.total.toLocaleString()} events</span>
+                                    </div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                        {prop.values.slice(0, 6).map((v) => (
+                                            <div key={v.value} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 90px 56px", gap: 10, alignItems: "center" }}>
+                                                <div>
+                                                    <div className="mono" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.value}</div>
+                                                    <div className="row-bar-track" style={{ marginTop: 3 }}>
+                                                        <div className="row-bar-fill" style={{ width: `${Math.max(4, v.share)}%` }} />
+                                                    </div>
+                                                </div>
+                                                <div className="mono tabular" style={{ textAlign: "right", fontSize: 12 }}>{v.count.toLocaleString()}</div>
+                                                <div className="mono tabular" style={{ textAlign: "right", fontSize: 12, color: "var(--text-muted)" }}>{v.share}%</div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </section>
+            </div>
+
+            {/* Verified SDK Snippet */}
+            <section className="card">
+                <div className="card-header">
+                    <div>
+                        <h3>SDK Quick Reference</h3>
+                        <p className="card-subtitle">Verified named export + autocapture config</p>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                            navigator.clipboard?.writeText(sdkSnippet);
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1600);
+                        }}
+                    >
+                        <Icon name={copied ? "check" : "copy"} size={13} /> {copied ? "Copied ✓" : "Copy snippet"}
                     </button>
-                </article>
+                </div>
+                <div className="card-body">
+                    <pre className="code-block">{sdkSnippet}</pre>
+                </div>
             </section>
         </div>
     );
