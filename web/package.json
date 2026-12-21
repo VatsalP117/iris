@@ -1,6 +1,6 @@
 {
   "name": "iris-analytics",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Privacy-first, self-hosted product analytics, Web Vitals, error tracking, and feature flags SDK",
   "license": "MIT",
   "sideEffects": false,
@@ -37,7 +37,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm,cjs --dts --minify --define.__IRIS_SDK_VERSION__='\"1.2.0\"' && tsup src/script.ts --format iife --external web-vitals --minify --no-splitting --out-dir dist --define.__IRIS_SDK_VERSION__='\"1.2.0\"'"
+    "build": "tsup src/index.ts --format esm,cjs --dts --minify --define.__IRIS_SDK_VERSION__='\"2.0.0\"' && tsup src/script.ts --format iife --external web-vitals --minify --no-splitting --out-dir dist --define.__IRIS_SDK_VERSION__='\"2.0.0\"'"
   },
   "devDependencies": {
     "tsup": "^8.0.0",

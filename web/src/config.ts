@@ -26,7 +26,7 @@ export interface IrisConfig {
   debug?: boolean;
   /** Respect Do Not Track / Global Privacy Control signals. Default: false */
   respectDNT?: boolean;
-  /** Skip tracking automated browsers (navigator.webdriver). Default: true */
+  /** Skip tracking automated browsers (navigator.webdriver). Default: false */
   ignoreBots?: boolean;
 }
 

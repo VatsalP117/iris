@@ -25,11 +25,11 @@ RUN go mod download
 
 COPY cmd ./cmd
 COPY pkg ./pkg
-COPY dashboard/embed.go ./dashboard/embed.go
+COPY dashboard/embed_assets.go ./dashboard/embed_assets.go
 COPY --from=frontend-builder /app/dashboard/dist ./dashboard/dist
-COPY web/embed.go ./web/embed.go
+COPY web/embed_assets.go ./web/embed_assets.go
 COPY --from=frontend-builder /app/web/dist ./web/dist
-RUN go build -ldflags="-w -s" -o iris-server ./cmd/server
+RUN go build -tags embedassets -ldflags="-w -s" -o iris-server ./cmd/server
 
 
 # Minimal hardened runtime image (non-root + healthcheck).

@@ -1,5 +1,15 @@
 # iris-analytics
 
+## 2.0.0
+
+### Major Changes
+
+- Default `autocapture` to `{ pageviews: true }` when omitted (explicit `autocapture: false` remains supported) so Quick Start works out of the box.
+- Make `Iris` and `Transport` 100% SSR / Next.js App Router safe by moving timer and DOM listener registration from constructor into `start()` and guarding all browser globals.
+- Add drop-in zero-bundler `<script defer src="/t.js" data-site="...">` IIFE entrypoint embedded directly in the Iris Go binary.
+- Add Product OS SDK capabilities: deterministic feature flags (`loadFlags()`, `isFeatureEnabled()`), frontend error tracking (`autocapture.errors`), rage-click detection (`autocapture.rageClicks`), declarative HTML events (`data-iris-event` / `data-iris-prop-*`), and opt-in `respectDNT` / `ignoreBots`.
+- Harden delivery transport: automatic `<= 50` batch chunking (preventing HTTP 413 burst drops), trailing-slash host normalization, `text/plain` zero-preflight unload beacons, bounded offline retry queue on `online`, ancestor-aware `.iris-ignore` / `[data-iris-ignore]`, SVG click safety, and build-time injected `SDK_VERSION`.
+
 ## 1.1.0
 
 ### Minor Changes

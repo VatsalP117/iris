@@ -35,7 +35,7 @@ export class Iris {
       debug: false,
       timezone: "UTC",
       respectDNT: false,
-      ignoreBots: true,
+      ignoreBots: false,
       ...config,
     };
     this.host = (this.config.host || "").replace(/\/+$/, "");
@@ -44,7 +44,7 @@ export class Iris {
 
   private shouldSkipTracking(): boolean {
     if (!isBrowser()) return true;
-    if (this.config.ignoreBots !== false && typeof navigator !== "undefined" && navigator.webdriver) {
+    if (this.config.ignoreBots === true && typeof navigator !== "undefined" && navigator.webdriver) {
       return true;
     }
     if (this.config.respectDNT && typeof navigator !== "undefined") {

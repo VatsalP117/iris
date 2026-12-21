@@ -150,16 +150,26 @@ func main() {
 		log.Printf("Iris Reliability Lab profiling enabled on /debug/pprof/")
 	}
 
-	// Drop-in zero-bundler tracker script embedded in binary
+	// Drop-in zero-bundler tracker script (embedded in -tags embedassets or read from disk)
 	mux.HandleFunc("/t.js", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		payload := sdkembed.TrackerJS
+		if len(payload) == 0 {
+			diskPath := getEnv("TRACKER_JS_PATH", "./web/dist/script.global.js")
+			data, readErr := os.ReadFile(diskPath)
+			if readErr != nil {
+				http.NotFound(w, r)
+				return
+			}
+			payload = data
+		}
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		_, _ = w.Write(sdkembed.TrackerJS)
+		_, _ = w.Write(payload)
 	})
 
 	// Serve embedded dashboard (single-binary default) or DASHBOARD_DIR override.
@@ -211,8 +221,8 @@ func buildDashboardHandler(overrideDir string) http.Handler {
 	var fileSystem fs.FS
 	if strings.TrimSpace(overrideDir) != "" {
 		fileSystem = os.DirFS(overrideDir)
-	} else if sub, err := fs.Sub(dashboardembed.DistFS, "dist"); err == nil {
-		fileSystem = sub
+	} else if embedded := dashboardembed.DistFS(); embedded != nil {
+		fileSystem = embedded
 	} else {
 		fileSystem = os.DirFS("./dashboard/dist")
 	}
