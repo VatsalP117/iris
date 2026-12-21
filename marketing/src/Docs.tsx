@@ -72,18 +72,33 @@ export default function Docs() {
         </div>
 
         <section id="self-hosting">
-          <h2>1. Self-Hosting (One Container or Single Binary)</h2>
-          <p>Start the Iris server + embedded dashboard + embedded <code>/t.js</code> script in one command:</p>
+          <h2>1. Self-Hosting (Zero Config, One Command)</h2>
+          <p>Test-drive Iris locally in 3 seconds with realistic seeded traffic, funnels, vitals, errors, and feature flags:</p>
           <CodeBlock
-            title="Terminal"
-            code={`IRIS_ADMIN_TOKEN='replace-with-a-long-random-token' docker compose up -d`}
+            title="3-Second Seeded Demo"
+            code={`docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo`}
           />
-          <p>Register your first site (required before ingestion; unregistered sites return <code>404</code>, unknown hostnames return <code>403</code>):</p>
+          <p>
+            Ready for production? Run one container — Iris automatically generates a secure <code>IRIS_ADMIN_TOKEN</code> (persisted in <code>/app/data/.iris_admin_token</code>) and prints a clickable <strong>1-Click Setup URL</strong> (<code>/?setup_token=...</code>) that unlocks your dashboard and guides you through registering your first site with live event verification:
+          </p>
           <CodeBlock
-            title="POST /api/sites"
-            code={`curl -X POST http://localhost:8081/api/sites \\
+            title="Production (Single Container)"
+            code={`docker run -d --name iris \\
+  -p 8080:8080 \\
+  -v iris-data:/app/data \\
+  ghcr.io/vatsalp117/iris:latest
+
+# View your auto-generated 1-Click Setup URL:
+docker logs iris`}
+          />
+          <p>
+            Deploying on <strong>Dokploy</strong>, <strong>Coolify</strong>, or <strong>Portainer</strong>? Paste <code>deploy/dokploy-compose.yml</code> from the repo. You can also register sites programmatically via the API:
+          </p>
+          <CodeBlock
+            title="Optional: Register via API (POST /api/sites)"
+            code={`curl -X POST http://localhost:8080/api/sites \\
   -H 'Content-Type: application/json' \\
-  -H 'Authorization: Bearer replace-with-a-long-random-token' \\
+  -H 'Authorization: Bearer YOUR_IRIS_ADMIN_TOKEN' \\
   -d '{
     "site_id": "my-app",
     "name": "My App",
@@ -173,10 +188,26 @@ if (iris.isFeatureEnabled("new-checkout")) {
         </section>
 
         <section id="mcp">
-          <h2>6. Built-In MCP Server (<code>iris-server mcp</code>)</h2>
-          <p>Point Claude Code, Cursor, or Antigravity straight at your Iris binary to inspect live traffic, funnels, Core Web Vitals, errors, feature flags, and SQL from your editor:</p>
+          <h2>6. Built-In MCP Server (Remote HTTP &amp; Local stdio)</h2>
+          <p>
+            Connect Claude Code, Cursor, or Antigravity directly to your live Iris instance over HTTPS using Streamable HTTP MCP (<code>POST /mcp</code>) — no local binary or SQLite file path required. Open <strong>Settings</strong> in the Iris dashboard for a pre-filled 1-click copy button:
+          </p>
           <CodeBlock
-            title="MCP Client Configuration"
+            title="Option A — Remote Streamable HTTP (Recommended for VPS / Dokploy)"
+            code={`{
+  "mcpServers": {
+    "iris": {
+      "url": "https://analytics.yourdomain.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_IRIS_ADMIN_TOKEN"
+      }
+    }
+  }
+}`}
+          />
+          <p>Running Iris locally on the same machine? You can also connect via zero-network stdio:</p>
+          <CodeBlock
+            title="Option B — Local stdio (iris-server mcp)"
             code={`{
   "mcpServers": {
     "iris": {
@@ -212,6 +243,7 @@ GET  /api/flags/evaluate             # Deterministic flag evaluation (<1µs cach
 GET|POST|DELETE /api/annotations     # Deploy / release markers
 GET  /api/errors                     # Grouped frontend $exception reports
 POST /api/sql                        # Read-only IrisQL query runner
+GET|POST /mcp                        # Streamable HTTP MCP endpoint (Bearer token)
 GET  /api/vitals | /distribution | /pages | /score
 GET  /api/status | /healthz          # Database & projection lag health`}
           />

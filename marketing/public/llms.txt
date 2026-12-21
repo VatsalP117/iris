@@ -2,11 +2,17 @@
 
 Iris Analytics is an open-source, single-binary Go + SQLite Product OS: web analytics, bounce rate & session duration, custom events + JSON property breakdowns, multi-step funnels, real-user Core Web Vitals, deterministic feature flags, frontend error tracking, IrisQL read-only SQL explorer, SSE live stream, and a built-in MCP server.
 
-## 1. Self-Host (One Container or Single Binary)
+## 1. Self-Host (One Command — Zero Config)
+3-second seeded demo:
 ```bash
-IRIS_ADMIN_TOKEN='replace-with-a-random-token' docker compose up -d
+docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo
 ```
-Server listens on http://localhost:8081 (container port 8080) with dashboard + /t.js tracker embedded in one 13 MB Go binary.
+Production container (auto-generates `IRIS_ADMIN_TOKEN` into `/app/data/.iris_admin_token` and logs a 1-click setup URL `/?setup_token=...`):
+```bash
+docker run -d --name iris -p 8080:8080 -v iris-data:/app/data ghcr.io/vatsalp117/iris:latest
+docker logs iris
+```
+Server listens on http://localhost:8080 with dashboard + `/t.js` tracker + Remote HTTP `/mcp` embedded in one 13 MB Go binary. Dokploy/Coolify/Portainer users can deploy `deploy/dokploy-compose.yml`.
 
 ## 2. Register a Site
 ```bash
@@ -46,6 +52,20 @@ if (iris.isFeatureEnabled("new-pricing")) { /* ... */ }
 ```
 
 ## 4. Connect Native MCP Server to Cursor / Claude Code / Antigravity
+Option A — Remote Streamable HTTP (recommended for VPS / Dokploy; 1-click copy in Dashboard → Settings):
+```json
+{
+  "mcpServers": {
+    "iris": {
+      "url": "https://analytics.yourdomain.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_IRIS_ADMIN_TOKEN"
+      }
+    }
+  }
+}
+```
+Option B — Local stdio:
 ```json
 {
   "mcpServers": {

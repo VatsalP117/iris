@@ -1,0 +1,18 @@
+# Ready-to-paste Docker Compose for Dokploy, Coolify, Railway, or any $5 VPS.
+# Pulls the prebuilt multi-arch single-binary image (no git clone or build required).
+services:
+  iris:
+    image: ghcr.io/vatsalp117/iris:latest
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - iris-data:/app/data
+    environment:
+      - PORT=8080
+      - DB_PATH=/app/data/iris.db
+      # Optional: leave blank to auto-generate and print a 1-click setup URL in logs.
+      - IRIS_ADMIN_TOKEN=${IRIS_ADMIN_TOKEN:-}
+
+volumes:
+  iris-data:

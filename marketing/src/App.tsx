@@ -44,18 +44,18 @@ if (iris.isFeatureEnabled("new-pricing")) {
   },
   {
     id: "docker",
-    label: "Docker (60s)",
-    file: "docker-compose.yml",
-    code: `services:
-  iris:
-    image: ghcr.io/vatsalp117/iris:latest
-    ports: ["8081:8080"]
-    volumes: ["./data:/app/data"]
-    environment:
-      IRIS_ADMIN_TOKEN: "replace-with-a-random-token"
+    label: "Docker (1 command)",
+    file: "terminal",
+    code: `# 1. Try Iris locally in 3 seconds with realistic seeded data:
+docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo
 
+# 2. Production self-host (auto-generates admin token & prints 1-click setup URL):
+docker run -d --name iris -p 8080:8080 -v iris-data:/app/data \\
+  ghcr.io/vatsalp117/iris:latest
+
+# Or deploy on Dokploy / Coolify / Portainer with deploy/dokploy-compose.yml
 # Backup your entire analytics + flags + funnels database:
-$ cp ./data/iris.db ./backups/iris-2026.db`,
+cp /var/lib/docker/volumes/iris-data/_data/iris.db ./iris-backup.db`,
   },
   {
     id: "mcp",
@@ -64,14 +64,15 @@ $ cp ./data/iris.db ./backups/iris-2026.db`,
     code: `{
   "mcpServers": {
     "iris": {
-      "command": "/usr/local/bin/iris-server",
-      "args": ["mcp"],
-      "env": { "DB_PATH": "/app/data/iris.db" }
+      "url": "https://analytics.yourdomain.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_IRIS_ADMIN_TOKEN"
+      }
     }
   }
 }
-// Ask Claude Code / Cursor / Antigravity:
-// "Which pages have poor LCP? Did our last deploy hurt signup conversion?"`,
+// 1-click Copy MCP JSON is built into Iris Dashboard → Settings.
+// Works over HTTPS with any remote VPS/Dokploy deploy (no local binary).`,
   },
 ] as const;
 
@@ -134,7 +135,7 @@ export function Home() {
   const activeSnippet = QUICKSTART_TABS.find((t) => t.id === qsTab) ?? QUICKSTART_TABS[0];
 
   function copyHeroCmd() {
-    navigator.clipboard?.writeText("IRIS_ADMIN_TOKEN='change-me' docker compose up -d");
+    navigator.clipboard?.writeText("docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo");
     setHeroCopied(true);
     setTimeout(() => setHeroCopied(false), 1800);
   }
@@ -166,7 +167,7 @@ export function Home() {
             <Link to="/docs#self-hosting" className="btn btn-primary">Deploy in 60s →</Link>
             <button type="button" className="cmd-copy" onClick={copyHeroCmd}>
               <span style={{ color: "#8d82ff" }}>$</span>
-              <span>docker compose up -d</span>
+              <span>docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo</span>
               <span className="pill pill-violet" style={{ padding: "2px 7px", fontSize: 11 }}>
                 {heroCopied ? "Copied ✓" : "Copy"}
               </span>
@@ -227,7 +228,7 @@ export function Home() {
               { tag: "PERFORMANCE", title: "Real-User Core Web Vitals", desc: "p75 LCP, INP, and CLS with route-level severity scoring and 1-click AI coding-agent fix prompts." },
               { tag: "ERRORS", title: "Frontend Error Tracking", desc: "Catch uncaught exceptions, unhandled rejections, and rage clicks grouped by fingerprint with stack samples." },
               { tag: "IRISQL", title: "Read-Only SQL Explorer", desc: "Query your own SQLite events directly from the browser (PRAGMA query_only=ON, 2s timeout) and export CSV." },
-              { tag: "AI-NATIVE", title: "Built-In MCP Server", desc: <>Run <code>iris-server mcp</code> to give Claude Code, Cursor, or Antigravity 7 live tools over your analytics &amp; flags.</> },
+              { tag: "AI-NATIVE", title: "Remote & Local MCP Server", desc: <>Connect Claude Code, Cursor, or Antigravity over HTTPS via <code>POST /mcp</code> (1-click copy in Settings) or local <code>iris-server mcp</code>.</> },
             ].map((item) => (
               <article key={item.title} className="card">
                 <span className="pill pill-violet" style={{ fontSize: 11 }}>{item.tag}</span>

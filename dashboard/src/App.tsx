@@ -3,11 +3,13 @@ import { format, subDays, subHours } from "date-fns";
 
 import {
     api,
+    getStoredAdminToken,
     LiveEvent,
     OverviewResult,
     PagePerformanceStat,
     PerformanceScore,
     QueryFilter,
+    setStoredAdminToken,
     SiteStat,
     SiteSummaryStat,
     VitalDistribution,
@@ -66,9 +68,17 @@ const VALID_PRESETS = new Set<PresetKey>(["24h", "7d", "30d", "90d"]);
 
 function readInitialURLState() {
     const params = new URLSearchParams(window.location.search);
+    const setupToken = params.get("setup_token");
+    if (setupToken) {
+        setStoredAdminToken(setupToken);
+        params.delete("setup_token");
+        const cleanQs = params.toString();
+        window.history.replaceState(null, "", cleanQs ? `${window.location.pathname}?${cleanQs}` : window.location.pathname);
+    }
     const rawView = params.get("view") as DashboardView | null;
     const rawPreset = params.get("range") as PresetKey | null;
     return {
+        setupCaptured: Boolean(setupToken),
         view: rawView && VALID_VIEWS.has(rawView) ? rawView : ("dashboard" as DashboardView),
         preset: rawPreset && VALID_PRESETS.has(rawPreset) ? rawPreset : ("30d" as PresetKey),
         siteId: params.get("site") ?? "",
@@ -140,6 +150,10 @@ export default function App() {
     const [theme, setTheme] = useState<ThemeChoice>(readStoredTheme);
     const [cmdOpen, setCmdOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [onboardDomain, setOnboardDomain] = useState("");
+    const [onboardToken, setOnboardToken] = useState(getStoredAdminToken());
+    const [onboardError, setOnboardError] = useState("");
+    const [onboardSaving, setOnboardSaving] = useState(false);
 
     // Real-time SSE live state
     const [activeNow, setActiveNow] = useState(0);
@@ -386,20 +400,73 @@ export default function App() {
                     <div className="skeleton" style={{ height: 280 }} />
                 </div>
             ) : sites.length === 0 && view !== "sites" ? (
-                <section className="empty-box">
-                    <span className="badge badge-primary">Single Binary · SQLite Ready</span>
-                    <h2>Register your first site to start capturing signal.</h2>
+                <section className="empty-box" style={{ maxWidth: 680 }}>
+                    <span className="badge badge-primary">60-Second Onboarding · Single Binary</span>
+                    <h2>Register your first site.</h2>
                     <p>
-                        One Go binary. One SQLite file. Zero cookies. Register a site in the Sites tab (with your <code>IRIS_ADMIN_TOKEN</code>) to get your drop-in <code>&lt;script&gt;</code> tag and TypeScript SDK snippet.
+                        One Go binary. One SQLite file. Zero cookies. Enter your domain below and Iris will immediately generate your drop-in <code>&lt;script&gt;</code> tag and start listening for your first event.
                     </p>
-                    <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-                        <button type="button" className="btn btn-primary" onClick={() => setView("sites")}>
-                            Open Sites Manager →
-                        </button>
-                        <button type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>
-                            Configure Admin Token
-                        </button>
-                    </div>
+                    <form
+                        onSubmit={async (e) => {
+                            e.preventDefault();
+                            setOnboardError("");
+                            const cleanDomain = onboardDomain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+                            if (!cleanDomain) return;
+                            const derivedId = cleanDomain.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "my-site";
+                            if (onboardToken.trim()) setStoredAdminToken(onboardToken.trim());
+                            setOnboardSaving(true);
+                            try {
+                                await api.createSite({
+                                    site_id: derivedId,
+                                    name: cleanDomain,
+                                    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+                                    retention_days: 365,
+                                    domains: cleanDomain === "localhost" ? ["localhost"] : [cleanDomain, "localhost"],
+                                });
+                                await loadSites();
+                                setView("sites");
+                            } catch (err) {
+                                setOnboardError(err instanceof Error ? err.message : "Failed to register site");
+                            } finally {
+                                setOnboardSaving(false);
+                            }
+                        }}
+                        style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 20, maxWidth: 480 }}
+                    >
+                        {onboardError && <div className="error-banner">{onboardError}</div>}
+                        <div>
+                            <label className="field-label" htmlFor="onboard-domain">Website Domain</label>
+                            <input
+                                id="onboard-domain"
+                                className="input mono"
+                                placeholder="myapp.com (localhost is added automatically)"
+                                value={onboardDomain}
+                                onChange={(e) => setOnboardDomain(e.target.value)}
+                                required
+                            />
+                        </div>
+                        {!getStoredAdminToken() && (
+                            <div>
+                                <label className="field-label" htmlFor="onboard-token">Admin Token (printed in server logs on boot)</label>
+                                <input
+                                    id="onboard-token"
+                                    type="password"
+                                    className="input mono"
+                                    placeholder="IRIS_ADMIN_TOKEN or iris_adm_..."
+                                    value={onboardToken}
+                                    onChange={(e) => setOnboardToken(e.target.value)}
+                                />
+                            </div>
+                        )}
+                        <div style={{ display: "flex", gap: 10 }}>
+                            <button type="submit" className="btn btn-primary" disabled={onboardSaving}>
+                                {onboardSaving ? "Creating…" : "Create Site & Get Snippet →"}
+                            </button>
+                            <button type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>
+                                Settings & MCP
+                            </button>
+                        </div>
+                    </form>
                 </section>
             ) : view === "sites" ? (
                 <SitesPage

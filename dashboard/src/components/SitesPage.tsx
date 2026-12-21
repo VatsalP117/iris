@@ -36,6 +36,9 @@ export function SitesPage({
     const [search, setSearch] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [snippetSite, setSnippetSite] = useState<SiteSummaryStat | null>(null);
+    const [verifiedEvent, setVerifiedEvent] = useState<{ name: string; path: string } | null>(null);
+    const [testSending, setTestSending] = useState(false);
+    const [testError, setTestError] = useState("");
     const [copiedKey, setCopiedKey] = useState("");
     const [siteId, setSiteId] = useState("");
     const [name, setName] = useState("");
@@ -61,6 +64,70 @@ export function SitesPage({
         if (snippetSite && !el.open) el.showModal();
         else if (!snippetSite && el.open) el.close();
     }, [snippetSite]);
+
+    // Live SSE listener inside Setup modal to confirm first event arrives in real time.
+    useEffect(() => {
+        if (!snippetSite) {
+            setVerifiedEvent(null);
+            setTestError("");
+            return;
+        }
+        setVerifiedEvent(null);
+        setTestError("");
+        const es = new EventSource(`/api/live?site_id=${encodeURIComponent(snippetSite.site_id)}`);
+        es.addEventListener("event", (e) => {
+            try {
+                const payload = JSON.parse((e as MessageEvent).data);
+                if (payload?.event) {
+                    setVerifiedEvent({ name: payload.event.event_name, path: payload.event.pathname });
+                }
+            } catch {
+                // ignore
+            }
+        });
+        return () => es.close();
+    }, [snippetSite]);
+
+    async function sendTestEvent(site: SiteSummaryStat) {
+        setTestSending(true);
+        setTestError("");
+        try {
+            const pageHost = typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "localhost";
+            const allowed = (site.domains ?? []).map((d) => d.toLowerCase());
+            const targetHost = allowed.includes(pageHost)
+                ? pageHost
+                : site.domain || site.domains?.[0] || pageHost;
+            const proto = targetHost === "localhost" || targetHost === "127.0.0.1" ? "http" : "https";
+            const res = await fetch("/api/event", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: `verify-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                    n: "$pageview",
+                    u: `${proto}://${targetHost}/iris-verify`,
+                    d: targetHost,
+                    w: window.innerWidth || 1440,
+                    s: site.site_id,
+                    sid: "verify-session",
+                    vid: "verify-visitor",
+                    v: 1,
+                    sv: "2.0.0",
+                }),
+            });
+            if (!res.ok) {
+                const msg = (await res.text()).trim() || `HTTP ${res.status}`;
+                if (res.status === 403 && !allowed.includes(pageHost)) {
+                    throw new Error(`Add "${pageHost}" to this site's allowed domains to send a browser test event from this host, or open your site directly.`);
+                }
+                throw new Error(msg);
+            }
+            onSitesChanged();
+        } catch (err) {
+            setTestError(err instanceof Error ? err.message : "Test event failed");
+        } finally {
+            setTestSending(false);
+        }
+    }
 
     const filtered = summaries.filter((s) => {
         const q = search.trim().toLowerCase();
@@ -288,6 +355,20 @@ export function SitesPage({
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSnippetSite(null)}>Done</button>
                         </div>
                         <div className="dialog-body">
+                            <div className="card" style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", background: verifiedEvent ? "var(--success-soft)" : "var(--surface-low)" }}>
+                                <div className="mono" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+                                    <span className="pulse-dot" style={{ background: verifiedEvent ? "var(--success)" : "var(--primary)" }} />
+                                    {verifiedEvent ? (
+                                        <strong style={{ color: "var(--success)" }}>Event received: {verifiedEvent.name} on {verifiedEvent.path}</strong>
+                                    ) : (
+                                        <span>Listening for first event on <strong>{snippetSite.domain || snippetSite.site_id}</strong>…</span>
+                                    )}
+                                </div>
+                                <button type="button" className="btn btn-secondary btn-sm" disabled={testSending} onClick={() => sendTestEvent(snippetSite)}>
+                                    {testSending ? "Sending…" : "Send test event"}
+                                </button>
+                            </div>
+                            {testError && <div className="error-banner">{testError}</div>}
                             <div>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                                     <span className="field-label" style={{ margin: 0 }}>Option 1: Drop-in Script Tag (Zero Bundler)</span>

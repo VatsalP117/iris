@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,5 +71,51 @@ func TestMCPServer_InitializeListAndCallTools(t *testing.T) {
 	}
 	if !strings.Contains(lines[4], `\"cnt\"`) || !strings.Contains(lines[4], `"isError":false`) {
 		t.Fatalf("expected iris_run_sql output to contain cnt column, got: %s", lines[4])
+	}
+}
+
+func TestMCPHTTPHandler_AuthDiscoveryAndToolCall(t *testing.T) {
+	repo, err := db.NewSqliteDB(filepath.Join(t.TempDir(), "mcp-http.db"))
+	if err != nil {
+		t.Fatalf("NewSqliteDB: %v", err)
+	}
+	defer repo.Close()
+
+	ctx := context.Background()
+	_ = repo.CreateSite(ctx, &core.Site{ID: "acme", Name: "Acme", Timezone: "UTC", Domains: []string{"acme.dev"}})
+	handler := NewServer(repo).HTTPHandler("secret-token")
+
+	// 1. GET /mcp returns discovery JSON
+	getReq := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+	getRec := httptest.NewRecorder()
+	handler(getRec, getReq)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "streamable-http") {
+		t.Fatalf("GET /mcp failed: %d %s", getRec.Code, getRec.Body.String())
+	}
+
+	// 2. POST /mcp without token returns 401
+	unauthReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	unauthRec := httptest.NewRecorder()
+	handler(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without bearer token, got %d", unauthRec.Code)
+	}
+
+	// 3. POST /mcp with Bearer token executes tools/call
+	callReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"iris_list_sites","arguments":{}}}`))
+	callReq.Header.Set("Authorization", "Bearer secret-token")
+	callRec := httptest.NewRecorder()
+	handler(callRec, callReq)
+	if callRec.Code != http.StatusOK || !strings.Contains(callRec.Body.String(), "acme") {
+		t.Fatalf("POST /mcp tools/call failed: %d %s", callRec.Code, callRec.Body.String())
+	}
+
+	// 4. Notification returns 202 Accepted
+	notifReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
+	notifReq.Header.Set("Authorization", "Bearer secret-token")
+	notifRec := httptest.NewRecorder()
+	handler(notifRec, notifReq)
+	if notifRec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 for notification, got %d", notifRec.Code)
 	}
 }

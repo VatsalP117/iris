@@ -11,20 +11,33 @@ Self-hosted, privacy-first Product OS: web analytics, bounce rate & session dura
 - **Go (`net/http`) + SQLite WAL Engine:** Serialized writer, concurrent read pool, in-memory site/domain/timezone & flag caches, hybrid projection fast-path, and deterministic Reliability Lab (`internal/reliability/`).
 - **Embedded React Dashboard (`embed.FS`):** Editorial Light + Ink Dark theme, `Cmd+K` command palette, URL-synced deep links, zero external Google Fonts, 9 Product OS views.
 - **Embedded Drop-In Tracker (`/t.js`) + npm SDK (`iris-analytics`):** SSR-safe TypeScript SDK with `autocapture` (pageviews, Core Web Vitals, JS errors, rage clicks), declarative `data-iris-event`, batch chunking (`<=50`), offline retry, and `iris.isFeatureEnabled()`.
-- **Built-In MCP Server (`iris-server mcp`):** Native JSON-RPC 2.0 stdio MCP server exposing 7 live tools (`iris_list_sites`, `iris_get_overview`, `iris_get_vitals`, `iris_query_funnel`, `iris_get_errors`, `iris_manage_flags`, `iris_run_sql`) for Claude Code, Cursor, and Antigravity.
+- **Built-In MCP Server (`POST /mcp` & `iris-server mcp`):** Remote Streamable HTTP MCP over HTTPS (with 1-click copy in Dashboard Settings) plus local stdio mode, exposing 7 live tools (`iris_list_sites`, `iris_get_overview`, `iris_get_vitals`, `iris_query_funnel`, `iris_get_errors`, `iris_manage_flags`, `iris_run_sql`) for Claude Code, Cursor, and Antigravity.
 
-## Quickstart (60 Seconds)
+## Quickstart (3 Seconds to Demo, 60 Seconds to Production)
+
+### Try locally with realistic seeded data (`--demo`)
 
 ```bash
-IRIS_ADMIN_TOKEN='replace-with-a-long-random-token' docker compose up -d
+docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo
 ```
 
-Open `http://localhost:8081` (or register your first site via CLI):
+### Production self-host (auto-token + 1-click setup URL)
 
 ```bash
-curl -X POST http://localhost:8081/api/sites \
+docker run -d --name iris -p 8080:8080 -v iris-data:/app/data ghcr.io/vatsalp117/iris:latest
+docker logs iris
+```
+
+Iris automatically generates a persisted `IRIS_ADMIN_TOKEN` (`.iris_admin_token`), prints a clickable **1-Click Setup URL** (`http://localhost:8080/?setup_token=...`), and lets you register your first site inline with a live SSE event verifier (`Listening for first event…`).
+
+Deploying on **Dokploy / Coolify / Portainer**? Paste [`deploy/dokploy-compose.yml`](deploy/dokploy-compose.yml).
+
+Or register a site via API:
+
+```bash
+curl -X POST http://localhost:8080/api/sites \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer replace-with-a-long-random-token' \
+  -H 'Authorization: Bearer YOUR_IRIS_ADMIN_TOKEN' \
   -d '{
     "site_id": "my-app",
     "name": "My App",
@@ -37,7 +50,7 @@ curl -X POST http://localhost:8081/api/sites \
 ### Add Tracking (Drop-In Script or npm SDK)
 
 ```html
-<script defer src="http://localhost:8081/t.js" data-site="my-app" data-errors="true"></script>
+<script defer src="http://localhost:8080/t.js" data-site="my-app" data-errors="true"></script>
 ```
 
 Or via npm:
@@ -46,7 +59,7 @@ Or via npm:
 import { Iris } from "iris-analytics";
 
 const iris = new Iris({
-  host: "http://localhost:8081",
+  host: "http://localhost:8080",
   siteId: "my-app",
   autocapture: { pageviews: true, webvitals: true, errors: true, rageClicks: true },
   batching: { maxSize: 10, flushInterval: 5000 },
@@ -61,6 +74,25 @@ if (iris.isFeatureEnabled("new-pricing")) {
 ```
 
 ## Connect MCP to Your Coding Agent
+
+### Option A — Remote Streamable HTTP (Recommended for VPS / Dokploy)
+
+Click **Copy MCP JSON** inside **Dashboard → Settings**, or paste:
+
+```json
+{
+  "mcpServers": {
+    "iris": {
+      "url": "https://analytics.yourdomain.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_IRIS_ADMIN_TOKEN"
+      }
+    }
+  }
+}
+```
+
+### Option B — Local stdio (`iris-server mcp`)
 
 ```json
 {

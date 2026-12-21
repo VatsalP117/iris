@@ -14,6 +14,7 @@ export function SettingsDialog({ open, theme, onThemeChange, onClose }: Props) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const [token, setToken] = useState(getStoredAdminToken());
     const [saved, setSaved] = useState(false);
+    const [mcpCopied, setMcpCopied] = useState(false);
     const [status, setStatus] = useState<SystemStatus | null>(null);
 
     useEffect(() => {
@@ -101,6 +102,40 @@ export function SettingsDialog({ open, theme, onThemeChange, onClose }: Props) {
                     ) : (
                         <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>Loading status…</div>
                     )}
+                </div>
+
+                <div className="card" style={{ padding: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <div className="field-label" style={{ margin: 0 }}>Remote MCP Config (Cursor / Claude / Antigravity)</div>
+                        <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                                const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8080";
+                                const cfg = JSON.stringify({
+                                    mcpServers: {
+                                        iris: {
+                                            url: `${origin}/mcp`,
+                                            headers: { Authorization: `Bearer ${token.trim() || "<YOUR_ADMIN_TOKEN>"}` },
+                                        },
+                                    },
+                                }, null, 2);
+                                navigator.clipboard?.writeText(cfg);
+                                setMcpCopied(true);
+                                setTimeout(() => setMcpCopied(false), 1800);
+                            }}
+                        >
+                            {mcpCopied ? "Copied ✓" : "Copy MCP JSON"}
+                        </button>
+                    </div>
+                    <pre className="code-block" style={{ fontSize: 11 }}>{`{
+  "mcpServers": {
+    "iris": {
+      "url": "${typeof window !== "undefined" ? window.location.origin : "http://localhost:8080"}/mcp",
+      "headers": { "Authorization": "Bearer ${token.trim() ? "••••••••" : "<YOUR_ADMIN_TOKEN>"}" }
+    }
+  }
+}`}</pre>
                 </div>
 
                 <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
