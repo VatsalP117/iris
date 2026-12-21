@@ -173,7 +173,7 @@ if (iris.isFeatureEnabled("new-pricing-v2")) {
                                 <th>Key & Name</th>
                                 <th>Rollout</th>
                                 <th>Path Targeting</th>
-                                <th style={{ width: 60 }} aria-label="Actions" />
+                                <th className="num" style={{ width: 84 }}>Actions</th>
                             </tr>
                         </thead>
                         <tbody>

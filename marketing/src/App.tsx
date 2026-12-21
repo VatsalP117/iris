@@ -227,7 +227,7 @@ export function Home() {
               { tag: "PERFORMANCE", title: "Real-User Core Web Vitals", desc: "p75 LCP, INP, and CLS with route-level severity scoring and 1-click AI coding-agent fix prompts." },
               { tag: "ERRORS", title: "Frontend Error Tracking", desc: "Catch uncaught exceptions, unhandled rejections, and rage clicks grouped by fingerprint with stack samples." },
               { tag: "IRISQL", title: "Read-Only SQL Explorer", desc: "Query your own SQLite events directly from the browser (PRAGMA query_only=ON, 2s timeout) and export CSV." },
-              { tag: "AI-NATIVE", title: "Built-In MCP Server", desc: "Run `iris-server mcp` to give Claude Code, Cursor, or Antigravity 7 live tools over your analytics & flags." },
+              { tag: "AI-NATIVE", title: "Built-In MCP Server", desc: <>Run <code>iris-server mcp</code> to give Claude Code, Cursor, or Antigravity 7 live tools over your analytics &amp; flags.</> },
             ].map((item) => (
               <article key={item.title} className="card">
                 <span className="pill pill-violet" style={{ fontSize: 11 }}>{item.tag}</span>

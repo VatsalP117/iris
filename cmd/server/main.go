@@ -63,6 +63,12 @@ func main() {
 				log.Fatalf("Iris MCP server error: %v", err)
 			}
 			return
+		case "seed-demo":
+			if err := sqliteRepo.SeedDemo(context.Background()); err != nil {
+				log.Fatalf("Failed to seed demo data: %v", err)
+			}
+			log.Print("Iris demo dataset seeded successfully")
+			return
 		default:
 			log.Fatalf("Unknown command %q", os.Args[1])
 		}

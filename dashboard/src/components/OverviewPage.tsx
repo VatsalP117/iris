@@ -180,8 +180,8 @@ export function OverviewPage({
                 <article className="metric-card">
                     <div className="metric-card-heading"><span>Sessions</span><Icon name="activity" size={14} /></div>
                     <strong>{loading && !current ? "—" : (current?.sessions ?? 0).toLocaleString()}</strong>
-                    <small className={sessDelta.cls}>
-                        {current?.views_per_session ? `${current.views_per_session} views/sess · ` : ""}{sessDelta.text}
+                    <small className={sessDelta.cls} title={`${current?.views_per_session ?? 0} views/session · ${sessDelta.text}`}>
+                        {current?.views_per_session ? `${current.views_per_session}/sess · ` : ""}{sessDelta.text.replace(" vs previous", "")}
                     </small>
                 </article>
                 <article className="metric-card">
@@ -269,15 +269,15 @@ export function OverviewPage({
             <section className="grid-3">
                 {/* Pages with Top / Entry / Exit */}
                 <div className="card">
-                    <div className="card-header">
-                        <div>
+                    <div className="card-header" style={{ flexWrap: "nowrap" }}>
+                        <div style={{ minWidth: 0 }}>
                             <h3>Pages</h3>
-                            <p className="card-subtitle">Click a path to cross-filter</p>
+                            <p className="card-subtitle">Click to filter</p>
                         </div>
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <div style={{ display: "flex", gap: 4, alignItems: "center", flexShrink: 0 }}>
                             <div className="tab-group">
                                 {(["top", "entry", "exit"] as const).map((tab) => (
-                                    <button key={tab} type="button" className={`tab-btn ${pageTab === tab ? "active" : ""}`} onClick={() => setPageTab(tab)}>
+                                    <button key={tab} type="button" className={`tab-btn ${pageTab === tab ? "active" : ""}`} style={{ padding: "4px 7px" }} onClick={() => setPageTab(tab)}>
                                         {tab[0].toUpperCase() + tab.slice(1)}
                                     </button>
                                 ))}
@@ -285,12 +285,12 @@ export function OverviewPage({
                             <button
                                 type="button"
                                 className="icon-btn"
-                                style={{ width: 28, height: 28 }}
+                                style={{ width: 26, height: 26 }}
                                 title="Export CSV"
                                 aria-label="Export pages CSV"
                                 onClick={() => exportCSV(`${siteId}-${pageTab}-pages.csv`, ["Pathname", "Count"], activePages.map((p) => [p.url, p.pageviews]))}
                             >
-                                <Icon name="download" size={13} />
+                                <Icon name="download" size={12} />
                             </button>
                         </div>
                     </div>
@@ -300,7 +300,7 @@ export function OverviewPage({
                                 <tr>
                                     <th>Path</th>
                                     <th className="num">{pageTab === "top" ? "Views" : pageTab === "entry" ? "Entries" : "Exits"}</th>
-                                    <th style={{ width: 72 }} aria-label="Share" />
+                                    <th className="num" style={{ width: 72 }}>Share</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -353,7 +353,7 @@ export function OverviewPage({
                                 <tr>
                                     <th>Source</th>
                                     <th className="num">Visitors</th>
-                                    <th style={{ width: 72 }} aria-label="Share" />
+                                    <th className="num" style={{ width: 72 }}>Share</th>
                                 </tr>
                             </thead>
                             <tbody>

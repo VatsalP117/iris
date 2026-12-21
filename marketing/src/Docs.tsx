@@ -197,10 +197,10 @@ if (iris.isFeatureEnabled("new-checkout")) {
 POST /api/events                     # Batch ingest, max 50 (202 Accepted)
 GET  /t.js                           # Embedded zero-bundler tracker script
 
-GET  /api/overview                   # Combined BFF (stats, bounce, duration, series, pages, entry/exit, refs, devices, annotations)
+GET  /api/overview                   # Combined overview BFF (stats, series, pages, refs, devices)
 GET  /api/live                       # Real-time SSE stream (active visitors + live events)
-GET  /api/sites | POST | DELETE      # Site registry (POST/DELETE require Authorization: Bearer $IRIS_ADMIN_TOKEN)
-GET  /api/sites/summary              # Multi-site rollups with 7d sparklines & real vitals health
+GET  /api/sites | POST | DELETE      # Site registry (Bearer $IRIS_ADMIN_TOKEN for POST/DELETE)
+GET  /api/sites/summary              # Multi-site rollups, 7d sparklines & real vitals health
 
 GET  /api/custom-events              # Custom event counts, conversion & period change
 GET  /api/custom-events/properties   # JSON property key/value breakdowns via json_each

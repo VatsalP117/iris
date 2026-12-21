@@ -140,12 +140,15 @@ export function SparkAreaChart({
                 {/* Deploy Annotation Markers */}
                 {annotationMarkers.map(({ annotation, idx }) => {
                     const x = xAt(idx);
+                    const text = annotation.label.length > 16 ? annotation.label.slice(0, 15) + "…" : annotation.label;
+                    const badgeW = Math.max(58, Math.round(text.length * 6.4 + 14));
+                    const clampedX = Math.max(pad.left + badgeW / 2, Math.min(width - pad.right - badgeW / 2, x));
                     return (
                         <g key={annotation.id}>
                             <line x1={x} x2={x} y1={pad.top} y2={pad.top + innerH} stroke="var(--warning)" strokeWidth="1.5" strokeDasharray="4 3" />
-                            <rect x={x - 32} y={2} width="64" height="16" rx="2" fill="var(--warning-soft)" stroke="var(--warning)" strokeWidth="0.8" />
-                            <text x={x} y={13} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="var(--warning)" fontFamily="var(--font-mono)">
-                                {annotation.label.slice(0, 10)}
+                            <rect x={clampedX - badgeW / 2} y={2} width={badgeW} height="17" rx="2" fill="var(--warning-soft)" stroke="var(--warning)" strokeWidth="0.9" />
+                            <text x={clampedX} y={13.5} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="var(--warning)" fontFamily="var(--font-mono)">
+                                {text}
                             </text>
                         </g>
                     );
@@ -167,15 +170,21 @@ export function SparkAreaChart({
                 {showPageviews && (
                     <>
                         <path d={buildArea((p) => p.pageviews)} fill="url(#iris-pv-grad)" />
-                        <path d={buildPath((p) => p.pageviews)} fill="none" stroke="var(--primary)" strokeWidth="2.2" />
+                        <path d={buildPath((p) => p.pageviews)} fill="none" stroke="var(--primary)" strokeWidth="2.8" />
                     </>
                 )}
 
-                {/* Visitors Area + Line */}
+                {/* Visitors Area + Line (dashed overlay when overlapping so both series remain distinct) */}
                 {showVisitors && (
                     <>
                         <path d={buildArea((p) => p.visitors)} fill="url(#iris-uv-grad)" />
-                        <path d={buildPath((p) => p.visitors)} fill="none" stroke="var(--success)" strokeWidth="2" />
+                        <path
+                            d={buildPath((p) => p.visitors)}
+                            fill="none"
+                            stroke="var(--success)"
+                            strokeWidth="2"
+                            strokeDasharray={showPageviews && data.every((p) => p.pageviews === p.visitors) ? "6 4" : undefined}
+                        />
                     </>
                 )}
 
