@@ -8,8 +8,8 @@ const lines = [
   { code: "# Browser / npm package", color: colors.muted },
   { code: "$ npm install iris-analytics", color: colors.white },
   { code: "", color: colors.white },
-  { code: "# Server / Go binary", color: colors.muted },
-  { code: "$ go build -o iris-server ./cmd/server", color: colors.white },
+  { code: "# Server / Single Go + SQLite Binary", color: colors.muted },
+  { code: "$ docker compose up -d", color: colors.white },
   { code: "", color: colors.white },
   { code: "autocapture: {", color: colors.violetSoft },
   { code: "  pageviews: true,", color: colors.white },
@@ -73,6 +73,7 @@ export const Setup: React.FC = () => {
               fontFamily: mono,
               fontSize: 24,
               lineHeight: 1.7,
+              whiteSpace: "pre",
               opacity: interpolate(frame, [62 + index * 10, 72 + index * 10], [0, 1], {
                 extrapolateLeft: "clamp",
                 extrapolateRight: "clamp",

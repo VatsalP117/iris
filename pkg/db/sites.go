@@ -47,6 +47,7 @@ func (r *SqliteRepository) CreateSite(ctx context.Context, site *core.Site) erro
 		return err
 	}
 	defer tx.Rollback()
+
 	var existingTimezone string
 	var hasEvents int
 	err = tx.QueryRowContext(ctx, `
@@ -60,13 +61,28 @@ func (r *SqliteRepository) CreateSite(ctx context.Context, site *core.Site) erro
 		return fmt.Errorf("%w: %s uses %s", core.ErrTimezoneImmutable, siteID, existingTimezone)
 	}
 
+	// Friendly check before hitting UNIQUE(hostname) constraint
+	for _, domain := range domains {
+		var owner string
+		ownerErr := tx.QueryRowContext(ctx, `
+			SELECT site_id FROM site_domains WHERE hostname = ? AND site_id != ?
+		`, domain, siteID).Scan(&owner)
+		if ownerErr == nil {
+			return fmt.Errorf("%w: %s", core.ErrDomainTaken, domain)
+		}
+		if ownerErr != sql.ErrNoRows {
+			return ownerErr
+		}
+	}
+
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO sites(id, name, timezone, retention_days, created_at_us)
-		VALUES (?, ?, ?, ?, ?)
+		INSERT INTO sites(id, name, timezone, retention_days, created_at_us, disabled_at_us)
+		VALUES (?, ?, ?, ?, ?, NULL)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			timezone = excluded.timezone,
-			retention_days = excluded.retention_days
+			retention_days = excluded.retention_days,
+			disabled_at_us = NULL
 	`, siteID, name, timezone, retentionDays, now); err != nil {
 		return err
 	}
@@ -82,29 +98,62 @@ func (r *SqliteRepository) CreateSite(ctx context.Context, site *core.Site) erro
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	site.ID = siteID
+	site.Name = name
+	site.Timezone = timezone
+	site.RetentionDays = retentionDays
+	site.Domains = domains
+	r.invalidateSiteCache(siteID)
+	return nil
+}
+
+func (r *SqliteRepository) DeleteSite(ctx context.Context, siteID string) error {
+	siteID = strings.TrimSpace(siteID)
+	if siteID == "" {
+		return fmt.Errorf("%w: site id is required", core.ErrInvalidQuery)
+	}
+	tx, err := r.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, "DELETE FROM events WHERE site_id = ?", siteID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM sites WHERE id = ?", siteID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("%w: %s", core.ErrSiteNotFound, siteID)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.invalidateSiteCache(siteID)
+	r.invalidateFlagCache(siteID)
+	return nil
 }
 
 func (r *SqliteRepository) ValidateSite(ctx context.Context, siteID, domain string) error {
 	siteID = strings.TrimSpace(siteID)
 	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
-	var exists int
-	err := r.db.QueryRowContext(ctx, `
-		SELECT 1 FROM sites WHERE id = ? AND disabled_at_us IS NULL
-	`, siteID).Scan(&exists)
-	if err == sql.ErrNoRows {
-		return fmt.Errorf("%w: %s", core.ErrSiteNotFound, siteID)
-	}
+	site, err := r.loadSiteCached(ctx, siteID)
 	if err != nil {
 		return err
 	}
-	err = r.db.QueryRowContext(ctx, `
-		SELECT 1 FROM site_domains WHERE site_id = ? AND hostname = ?
-	`, siteID, domain).Scan(&exists)
-	if err == sql.ErrNoRows {
+	if _, ok := site.domains[domain]; !ok {
 		return fmt.Errorf("%w: %s", core.ErrDomainNotAllowed, domain)
 	}
-	return err
+	return nil
 }
 
 func normalizedDomains(domains []string) ([]string, error) {

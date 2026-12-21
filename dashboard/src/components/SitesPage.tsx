@@ -1,129 +1,332 @@
-import { useMemo, useState } from "react";
-
-import type { SiteStat, SiteTrendResult } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, SiteSummaryStat } from "../api";
 import { Icon } from "./Icon";
 
-export type SiteSummary = SiteTrendResult;
-
 interface Props {
-    sites: SiteStat[];
-    summaries: Record<string, SiteSummary>;
+    summaries: SiteSummaryStat[];
     selectedSiteId: string;
+    loading: boolean;
     onOpenSite: (siteId: string) => void;
+    onSitesChanged: () => void;
+    onOpenSettings: () => void;
 }
 
-function compact(value: number | undefined): string {
-    if (!value) return "0";
-    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-    if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-    return value.toLocaleString();
+function vitalBadgeClass(status: string): string {
+    if (status === "good") return "badge badge-good";
+    if (status === "needs-improvement") return "badge badge-warn";
+    if (status === "poor") return "badge badge-poor";
+    return "badge badge-muted";
 }
 
-function SparkBars({ seed }: { seed: number }) {
-    const bars = Array.from({ length: 12 }, (_, index) => 20 + ((seed * 17 + index * 23) % 64));
-    return (
-        <div className="spark-bars" aria-hidden="true">
-            {bars.map((height, index) => <span key={index} style={{ height: `${height}%` }} />)}
-        </div>
-    );
+function vitalLabel(status: string): string {
+    if (status === "good") return "Good";
+    if (status === "needs-improvement") return "Monitor";
+    if (status === "poor") return "Poor";
+    return "No data";
 }
 
-export function SitesPage({ sites, summaries, selectedSiteId, onOpenSite }: Props) {
-    const [query, setQuery] = useState("");
-    const filteredSites = useMemo(() => {
-        const normalized = query.trim().toLowerCase();
-        if (!normalized) return sites;
-        return sites.filter((site) =>
-            [site.site_id, site.domain, ...site.domains].some((value) => value.toLowerCase().includes(normalized)),
+export function SitesPage({
+    summaries,
+    selectedSiteId,
+    loading,
+    onOpenSite,
+    onSitesChanged,
+    onOpenSettings,
+}: Props) {
+    const [search, setSearch] = useState("");
+    const [createOpen, setCreateOpen] = useState(false);
+    const [snippetSite, setSnippetSite] = useState<SiteSummaryStat | null>(null);
+    const [copiedKey, setCopiedKey] = useState("");
+    const [siteId, setSiteId] = useState("");
+    const [name, setName] = useState("");
+    const [domains, setDomains] = useState("");
+    const [timezone, setTimezone] = useState("UTC");
+    const [retentionDays, setRetentionDays] = useState(365);
+    const [formError, setFormError] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    const createDialogRef = useRef<HTMLDialogElement>(null);
+    const snippetDialogRef = useRef<HTMLDialogElement>(null);
+
+    useEffect(() => {
+        const el = createDialogRef.current;
+        if (!el) return;
+        if (createOpen && !el.open) el.showModal();
+        else if (!createOpen && el.open) el.close();
+    }, [createOpen]);
+
+    useEffect(() => {
+        const el = snippetDialogRef.current;
+        if (!el) return;
+        if (snippetSite && !el.open) el.showModal();
+        else if (!snippetSite && el.open) el.close();
+    }, [snippetSite]);
+
+    const filtered = summaries.filter((s) => {
+        const q = search.trim().toLowerCase();
+        if (!q) return true;
+        return (
+            s.site_id.toLowerCase().includes(q) ||
+            s.name.toLowerCase().includes(q) ||
+            s.domain.toLowerCase().includes(q) ||
+            (s.domains ?? []).some((d) => d.toLowerCase().includes(q))
         );
-    }, [query, sites]);
+    });
+
+    async function handleCreateSite(e: React.FormEvent) {
+        e.preventDefault();
+        setFormError("");
+        setSaving(true);
+        try {
+            const domainList = domains.split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
+            await api.createSite({
+                site_id: siteId.trim(),
+                name: name.trim() || siteId.trim(),
+                timezone: timezone.trim() || "UTC",
+                retention_days: Number(retentionDays) || 365,
+                domains: domainList,
+            });
+            setCreateOpen(false);
+            setSiteId("");
+            setName("");
+            setDomains("");
+            onSitesChanged();
+        } catch (err) {
+            setFormError(err instanceof Error ? err.message : "Failed to create site");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function handleDelete(id: string) {
+        if (!window.confirm(`Delete site "${id}" and all of its stored events? This cannot be undone.`)) return;
+        try {
+            await api.deleteSite(id);
+            onSitesChanged();
+        } catch (err) {
+            alert(err instanceof Error ? err.message : "Delete failed. Set Admin Token in Settings first.");
+        }
+    }
+
+    function copyText(key: string, text: string) {
+        navigator.clipboard?.writeText(text).then(() => {
+            setCopiedKey(key);
+            setTimeout(() => setCopiedKey(""), 1600);
+        });
+    }
+
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8080";
 
     return (
         <div className="page-stack">
-            <section className="page-heading">
-                <div>
-                    <span className="eyebrow">Properties</span>
-                    <h2>Managed Domains</h2>
-                    <p>You have {sites.length} active {sites.length === 1 ? "domain" : "domains"} recording analytics.</p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+                <input
+                    type="search"
+                    className="input"
+                    style={{ maxWidth: 320 }}
+                    placeholder="Filter sites or domains…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                />
+                <div style={{ display: "flex", gap: 8 }}>
+                    <button type="button" className="btn btn-secondary" onClick={onOpenSettings}>
+                        Admin Token
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={() => { setFormError(""); setCreateOpen(true); }}>
+                        <Icon name="plus" size={15} /> Register Site
+                    </button>
                 </div>
-                <label className="search-field">
-                    <Icon name="search" size={17} />
-                    <span className="sr-only">Search sites</span>
-                    <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sites..." />
-                </label>
-            </section>
+            </div>
 
-            <section className="site-grid" aria-label="Managed sites">
-                {filteredSites.map((site, index) => {
-                    const summary = summaries[site.site_id];
-                    return (
-                        <article className={`site-card ${site.site_id === selectedSiteId ? "selected" : ""}`} key={site.site_id}>
-                            <div className="site-card-top">
-                                <div className="site-identity">
-                                    <div className="site-icon"><Icon name="globe" size={20} /></div>
+            {loading && summaries.length === 0 ? (
+                <div className="grid-2">
+                    <div className="skeleton" style={{ height: 220 }} />
+                    <div className="skeleton" style={{ height: 220 }} />
+                </div>
+            ) : (
+                <div className="grid-2">
+                    {filtered.map((site) => {
+                        const maxSpark = Math.max(1, ...(site.sparkline ?? [1]));
+                        return (
+                            <article
+                                key={site.site_id}
+                                className="card"
+                                style={{
+                                    padding: 20,
+                                    borderColor: site.site_id === selectedSiteId ? "var(--primary)" : undefined,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 16,
+                                }}
+                            >
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
                                     <div>
-                                        <h3>{site.domain || site.site_id}</h3>
-                                        <span className="status-label"><i />Recording</span>
+                                        <h3 style={{ margin: 0, fontSize: 19 }}>{site.domain || site.name || site.site_id}</h3>
+                                        <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                                            {site.site_id} · {site.timezone} · {site.retention_days}d retention
+                                        </div>
+                                    </div>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                        {site.active_now > 0 && <span className="badge badge-good">{site.active_now} online</span>}
+                                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSnippetSite(site)}>
+                                            <Icon name="code" size={13} /> Setup
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="icon-btn"
+                                            style={{ width: 30, height: 30, color: "var(--danger)" }}
+                                            title="Delete site"
+                                            aria-label={`Delete ${site.site_id}`}
+                                            onClick={() => handleDelete(site.site_id)}
+                                        >
+                                            <Icon name="trash" size={13} />
+                                        </button>
                                     </div>
                                 </div>
-                                <button aria-label={`More options for ${site.domain}`} className="icon-button compact">
-                                    <Icon name="more" size={18} />
-                                </button>
-                            </div>
 
-                            <div className="site-card-stats">
-                                <div>
-                                    <span>Pageviews</span>
-                                    <strong>{compact(summary?.current.pageviews)}</strong>
-                                    {summary && (
-                                        <small className={summary.change.pageviews >= 0 ? "up" : "down"}>
-                                            {summary.change.pageviews >= 0 ? "+" : ""}{summary.change.pageviews.toFixed(1)}%
-                                        </small>
-                                    )}
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 110px", gap: 12, alignItems: "end" }}>
+                                    <div>
+                                        <div className="field-label">Pageviews</div>
+                                        <div className="tabular" style={{ fontSize: 26, fontWeight: 600 }}>
+                                            {site.trends.current.pageviews.toLocaleString()}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div className="field-label">Visitors</div>
+                                        <div className="tabular" style={{ fontSize: 26, fontWeight: 600 }}>
+                                            {site.trends.current.unique_visitors.toLocaleString()}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div className="field-label" style={{ textAlign: "right" }}>7d pulse</div>
+                                        <div className="spark-bars" aria-label="7-day pageview sparkline">
+                                            {(site.sparkline ?? [0, 0, 0, 0, 0, 0, 0]).map((val, idx) => (
+                                                <span key={idx} style={{ height: `${Math.max(10, (val / maxSpark) * 100)}%` }} title={`${val} views`} />
+                                            ))}
+                                        </div>
+                                    </div>
                                 </div>
-                                <div>
-                                    <span>Unique visitors</span>
-                                    <strong>{compact(summary?.current.unique_visitors)}</strong>
-                                    {summary && (
-                                        <small className={summary.change.unique_visitors >= 0 ? "up" : "down"}>
-                                            {summary.change.unique_visitors >= 0 ? "+" : ""}{summary.change.unique_visitors.toFixed(1)}%
-                                        </small>
-                                    )}
+
+                                {/* Real per-site Core Web Vitals health */}
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingTop: 10, borderTop: "1px solid var(--outline)", justifyContent: "space-between" }}>
+                                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                        {(["LCP", "INP", "CLS"] as const).map((m) => (
+                                            <span key={m} className={vitalBadgeClass(site.vitals_summary?.[m] ?? "unknown")}>
+                                                {m}: {vitalLabel(site.vitals_summary?.[m] ?? "unknown")}
+                                            </span>
+                                        ))}
+                                    </div>
+                                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenSite(site.site_id)}>
+                                        Open analytics →
+                                    </button>
                                 </div>
+                            </article>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* Create Site Modal */}
+            <dialog
+                ref={createDialogRef}
+                className="iris-dialog"
+                aria-labelledby="create-site-title"
+                {...({ closedby: "any" } as Record<string, string>)}
+                onClose={() => setCreateOpen(false)}
+                onClick={(e) => { if (e.target === createDialogRef.current) setCreateOpen(false); }}
+            >
+                <div className="dialog-head">
+                    <h1 id="create-site-title">Register New Site</h1>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCreateOpen(false)}>Cancel</button>
+                </div>
+                <form onSubmit={handleCreateSite}>
+                    <div className="dialog-body">
+                        {formError && <div className="error-banner">{formError}</div>}
+                        <div>
+                            <label className="field-label" htmlFor="new-site-id">Site ID</label>
+                            <input id="new-site-id" className="input mono" placeholder="my-saas" value={siteId} onChange={(e) => setSiteId(e.target.value)} required autoFocus />
+                        </div>
+                        <div>
+                            <label className="field-label" htmlFor="new-site-name">Display Name</label>
+                            <input id="new-site-name" className="input" placeholder="My SaaS" value={name} onChange={(e) => setName(e.target.value)} />
+                        </div>
+                        <div>
+                            <label className="field-label" htmlFor="new-site-domains">Allowed Hostnames (comma-separated)</label>
+                            <input id="new-site-domains" className="input mono" placeholder="example.com, www.example.com, localhost" value={domains} onChange={(e) => setDomains(e.target.value)} required />
+                        </div>
+                        <div className="grid-2">
+                            <div>
+                                <label className="field-label" htmlFor="new-site-tz">Timezone (IANA)</label>
+                                <input id="new-site-tz" className="input mono" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
                             </div>
-
-                            <SparkBars seed={index + 1} />
-
-                            <div className="site-card-footer">
-                                <span>{site.domains.length || 1} configured {(site.domains.length || 1) === 1 ? "domain" : "domains"}</span>
-                                <button onClick={() => onOpenSite(site.site_id)}>
-                                    Open analytics <Icon name="external" size={14} />
-                                </button>
+                            <div>
+                                <label className="field-label" htmlFor="new-site-ret">Retention (days)</label>
+                                <input id="new-site-ret" type="number" min={1} max={3650} className="input mono" value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} />
                             </div>
-                        </article>
-                    );
-                })}
-
-                <article className="site-card add-site-card">
-                    <div className="add-site-icon">+</div>
-                    <strong>Configure another domain</strong>
-                    <span>Initialize data with self-hosting</span>
-                </article>
-            </section>
-
-            <section className="aggregate-health card">
-                <div className="card-header">
-                    <div>
-                        <h3>Aggregate Health across {sites.length} {sites.length === 1 ? "Site" : "Sites"}</h3>
-                        <p>Core Web Vitals status from all active properties</p>
+                        </div>
                     </div>
-                </div>
-                <div className="health-grid">
-                    <div className="health-item good"><i /><span>LCP</span><strong>Good</strong></div>
-                    <div className="health-item warning"><i /><span>INP</span><strong>Monitor</strong></div>
-                    <div className="health-item good"><i /><span>CLS</span><strong>Good</strong></div>
-                </div>
-            </section>
+                    <div className="dialog-foot">
+                        <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)}>Cancel</button>
+                        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Registering…" : "Register Site"}</button>
+                    </div>
+                </form>
+            </dialog>
+
+            {/* Setup Snippet Modal */}
+            <dialog
+                ref={snippetDialogRef}
+                className="iris-dialog"
+                aria-labelledby="snippet-title"
+                {...({ closedby: "any" } as Record<string, string>)}
+                onClose={() => setSnippetSite(null)}
+                onClick={(e) => { if (e.target === snippetDialogRef.current) setSnippetSite(null); }}
+            >
+                {snippetSite && (
+                    <>
+                        <div className="dialog-head">
+                            <h1 id="snippet-title">Install Iris on {snippetSite.domain || snippetSite.site_id}</h1>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSnippetSite(null)}>Done</button>
+                        </div>
+                        <div className="dialog-body">
+                            <div>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                                    <span className="field-label" style={{ margin: 0 }}>Option 1: Drop-in Script Tag (Zero Bundler)</span>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => copyText("script", `<script defer src="${origin}/t.js" data-site="${snippetSite.site_id}"></script>`)}
+                                    >
+                                        {copiedKey === "script" ? "Copied ✓" : "Copy"}
+                                    </button>
+                                </div>
+                                <pre className="code-block">{`<script defer src="${origin}/t.js" data-site="${snippetSite.site_id}"></script>`}</pre>
+                            </div>
+                            <div>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                                    <span className="field-label" style={{ margin: 0 }}>Option 2: TypeScript / React / Next.js SDK</span>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => copyText("npm", `import { Iris } from "iris-analytics";\n\nconst iris = new Iris({\n  host: "${origin}",\n  siteId: "${snippetSite.site_id}",\n  autocapture: { pageviews: true, webvitals: true, errors: true },\n});\niris.start();`)}
+                                    >
+                                        {copiedKey === "npm" ? "Copied ✓" : "Copy"}
+                                    </button>
+                                </div>
+                                <pre className="code-block">{`npm install iris-analytics
+
+import { Iris } from "iris-analytics";
+
+const iris = new Iris({
+  host: "${origin}",
+  siteId: "${snippetSite.site_id}",
+  autocapture: { pageviews: true, webvitals: true, errors: true },
+});
+iris.start();`}</pre>
+                            </div>
+                        </div>
+                    </>
+                )}
+            </dialog>
         </div>
     );
 }

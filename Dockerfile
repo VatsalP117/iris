@@ -1,18 +1,19 @@
-# Build dashboard frontend only.
-FROM node:20-alpine AS frontend-builder
+# Build dashboard + embedded /t.js tracker script.
+FROM node:22-alpine AS frontend-builder
 WORKDIR /app
-RUN npm install -g pnpm
+RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 
-COPY package.json pnpm-lock.yaml ./
-COPY docker/pnpm-workspace.dashboard.yaml ./pnpm-workspace.yaml
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY dashboard/package.json ./dashboard/package.json
-RUN pnpm install --frozen-lockfile --filter @iris/dashboard...
+COPY web/package.json ./web/package.json
+RUN pnpm install --frozen-lockfile --filter @iris/dashboard --filter iris-analytics
 
 COPY dashboard ./dashboard
-RUN pnpm --filter @iris/dashboard build
+COPY web ./web
+RUN pnpm --filter @iris/dashboard build && pnpm --filter iris-analytics build
 
 
-# Build Go API server only.
+# Build single-binary Go API server (embeds dashboard/dist + web/dist/script.global.js).
 FROM golang:1.24-alpine AS backend-builder
 WORKDIR /app
 
@@ -24,23 +25,32 @@ RUN go mod download
 
 COPY cmd ./cmd
 COPY pkg ./pkg
-RUN go build -ldflags="-w -s" -o iris-server ./cmd/server
+COPY dashboard/embed_assets.go ./dashboard/embed_assets.go
+COPY --from=frontend-builder /app/dashboard/dist ./dashboard/dist
+COPY web/embed_assets.go ./web/embed_assets.go
+COPY --from=frontend-builder /app/web/dist ./web/dist
+RUN go build -tags embedassets -ldflags="-w -s" -o iris-server ./cmd/server
 
 
-# Final production image.
-FROM alpine:latest
+# Minimal hardened runtime image (non-root + healthcheck).
+FROM alpine:3.21
 WORKDIR /app
 
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata wget \
+ && addgroup -S iris && adduser -S -G iris iris \
+ && mkdir -p /app/data && chown -R iris:iris /app
 
-COPY --from=backend-builder /app/iris-server ./
-COPY --from=frontend-builder /app/dashboard/dist ./dashboard/dist
+COPY --from=backend-builder --chown=iris:iris /app/iris-server ./iris-server
+
+USER iris
 
 ENV PORT=8080
 ENV DB_PATH=/app/data/iris.db
-ENV DASHBOARD_DIR=/app/dashboard/dist
 
 EXPOSE 8080
 VOLUME ["/app/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:${PORT}/healthz || exit 1
 
 CMD ["./iris-server"]

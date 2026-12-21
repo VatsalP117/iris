@@ -1,6 +1,7 @@
 .git
 .gitignore
 .env
+.pnpm-store
 
 node_modules
 **/node_modules
@@ -8,6 +9,10 @@ node_modules
 data
 dist
 dashboard/dist
+web/dist
 
 marketing
-web
+launch-video
+testing
+artifacts
+docs

@@ -10,33 +10,65 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/VatsalP117/iris/pkg/core"
 )
 
 type Handler struct {
 	Repo       core.EventRepository
+	Live       *LiveHub
 	adminToken string
+	debugLogs  bool
 }
 
 func NewHandler(repo core.EventRepository) *Handler {
-	return &Handler{Repo: repo}
+	return &Handler{Repo: repo, Live: NewLiveHub()}
 }
 
 func NewHandlerWithAdminToken(repo core.EventRepository, adminToken string) *Handler {
-	return &Handler{Repo: repo, adminToken: strings.TrimSpace(adminToken)}
+	return &Handler{Repo: repo, Live: NewLiveHub(), adminToken: strings.TrimSpace(adminToken)}
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func requireMethod(w http.ResponseWriter, r *http.Request, allowed ...string) bool {
+	for _, m := range allowed {
+		if r.Method == m {
+			return true
+		}
+	}
+	w.Header().Set("Allow", strings.Join(allowed, ", "))
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	return false
+}
+
+func writeQueryError(w http.ResponseWriter, tag string, err error) {
+	if errors.Is(err, core.ErrInvalidQuery) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, core.ErrSiteNotFound) || errors.Is(err, core.ErrNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, core.ErrDomainTaken) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	log.Printf("[%s] query error: %v", tag, err)
+	http.Error(w, "Query failed", http.StatusInternalServerError)
 }
 
 type statsQuery struct {
 	SiteID string
 	From   string
 	To     string
+	Filter core.QueryFilter
 }
 
 func parseStatsQuery(w http.ResponseWriter, r *http.Request) (statsQuery, bool) {
@@ -49,22 +81,54 @@ func parseStatsQuery(w http.ResponseWriter, r *http.Request) (statsQuery, bool) 
 		http.Error(w, "site_id is required", http.StatusBadRequest)
 		return statsQuery{}, false
 	}
-	return statsQuery{SiteID: siteID, From: q.Get("from"), To: q.Get("to")}, true
+	return statsQuery{
+		SiteID: siteID,
+		From:   q.Get("from"),
+		To:     q.Get("to"),
+		Filter: core.QueryFilter{
+			Page:        strings.TrimSpace(q.Get("page")),
+			Referrer:    strings.TrimSpace(q.Get("referrer")),
+			Device:      strings.TrimSpace(q.Get("device")),
+			Granularity: strings.TrimSpace(q.Get("granularity")),
+		},
+	}, true
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB
 
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return false
+		}
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func (h *Handler) requireAdminAuth(w http.ResponseWriter, r *http.Request) bool {
+	if h.adminToken == "" {
+		http.Error(w, "Site management is disabled until IRIS_ADMIN_TOKEN is configured", http.StatusServiceUnavailable)
+		return false
+	}
+	provided, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(provided) != len(h.adminToken) || subtle.ConstantTimeCompare([]byte(provided), []byte(h.adminToken)) != 1 {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
 func (h *Handler) TrackEvent(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodPost) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	var event core.Event
-	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-		log.Printf("[TrackEvent] JSON decode error: %v", err)
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+	if !decodeJSONBody(w, r, &event) {
 		return
 	}
 
@@ -81,23 +145,23 @@ func (h *Handler) TrackEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[TrackEvent] OK: %s (domain=%s, site=%s, url=%s)", event.EventName, event.Domain, event.SiteID, event.URL)
+	if h.Live != nil {
+		h.Live.Publish(&event)
+	}
+	if h.debugLogs {
+		log.Printf("[TrackEvent] OK: %s (site=%s)", event.EventName, event.SiteID)
+	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
 const maxBatchSize = 50
 
 func (h *Handler) TrackBatchEvents(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodPost) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	var events []core.Event
-	if err := json.NewDecoder(r.Body).Decode(&events); err != nil {
-		log.Printf("[TrackBatchEvents] JSON decode error: %v", err)
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+	if !decodeJSONBody(w, r, &events) {
 		return
 	}
 
@@ -127,7 +191,11 @@ func (h *Handler) TrackBatchEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[TrackBatchEvents] OK: %d events ingested", len(events))
+	if h.Live != nil {
+		for _, evt := range ptrs {
+			h.Live.Publish(evt)
+		}
+	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -142,39 +210,43 @@ func writeIngestError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.Repo.GetStats(r.Context(), q.SiteID, q.From, q.To)
+	result, err := h.Repo.GetStatsFiltered(r.Context(), q.SiteID, q.From, q.To, q.Filter)
 	if err != nil {
-		log.Printf("[GetStats] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetStats", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetSiteTrends(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 
-	current, err := h.Repo.GetStats(r.Context(), q.SiteID, q.From, q.To)
+	current, err := h.Repo.GetStatsFiltered(r.Context(), q.SiteID, q.From, q.To, q.Filter)
 	if err != nil {
-		log.Printf("[GetSiteTrends] current-period query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetSiteTrends", err)
 		return
 	}
 
 	result := core.SiteTrendResult{Current: *current}
-	previousFrom, previousTo, hasPrevious := previousPeriod(q.From, q.To)
+	loc, _ := h.Repo.GetSiteLocation(r.Context(), q.SiteID)
+	previousFrom, previousTo, hasPrevious := previousPeriodInLocation(q.From, q.To, loc)
 	if hasPrevious {
-		previous, queryErr := h.Repo.GetStats(r.Context(), q.SiteID, previousFrom, previousTo)
+		previous, queryErr := h.Repo.GetStatsFiltered(r.Context(), q.SiteID, previousFrom, previousTo, q.Filter)
 		if queryErr != nil {
-			log.Printf("[GetSiteTrends] previous-period query error: %v", queryErr)
-			http.Error(w, "Query failed", http.StatusInternalServerError)
+			writeQueryError(w, "GetSiteTrends", queryErr)
 			return
 		}
 		result.Previous = *previous
@@ -182,6 +254,8 @@ func (h *Handler) GetSiteTrends(w http.ResponseWriter, r *http.Request) {
 			Pageviews:      percentChange(current.Pageviews, previous.Pageviews),
 			UniqueVisitors: percentChange(current.UniqueVisitors, previous.UniqueVisitors),
 			Sessions:       percentChange(current.Sessions, previous.Sessions),
+			BounceRate:     math.Round((current.BounceRate-previous.BounceRate)*10) / 10,
+			AvgDurationSec: percentChangeFloat(current.AvgDurationSec, previous.AvgDurationSec),
 		}
 	}
 
@@ -189,90 +263,113 @@ func (h *Handler) GetSiteTrends(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetPages(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.Repo.GetTopPages(r.Context(), q.SiteID, q.From, q.To, 10)
+	limit := 10
+	if r.URL.Query().Get("all") == "1" {
+		limit = 200
+	}
+	result, err := h.Repo.GetTopPagesFiltered(r.Context(), q.SiteID, q.From, q.To, limit, q.Filter)
 	if err != nil {
-		log.Printf("[GetPages] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetPages", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetReferrers(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.Repo.GetTopReferrers(r.Context(), q.SiteID, q.From, q.To, 10)
+	limit := 10
+	if r.URL.Query().Get("all") == "1" {
+		limit = 200
+	}
+	result, err := h.Repo.GetTopReferrersFiltered(r.Context(), q.SiteID, q.From, q.To, limit, q.Filter)
 	if err != nil {
-		log.Printf("[GetReferrers] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetReferrers", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetVitals(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetVitals(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetVitals] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetVitals", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetVitalDistributions(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetVitalDistributions(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetVitalDistributions] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetVitalDistributions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetPagePerformance(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetPagePerformance(r.Context(), q.SiteID, q.From, q.To, 20)
 	if err != nil {
-		log.Printf("[GetPagePerformance] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetPagePerformance", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetPerformanceScore(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetPerformanceScore(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetPerformanceScore] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetPerformanceScore", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetCustomEvents(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
@@ -280,17 +377,16 @@ func (h *Handler) GetCustomEvents(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.Repo.GetCustomEvents(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetCustomEvents] current-period query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetCustomEvents", err)
 		return
 	}
 
-	previousFrom, previousTo, hasPrevious := previousPeriod(q.From, q.To)
+	loc, _ := h.Repo.GetSiteLocation(r.Context(), q.SiteID)
+	previousFrom, previousTo, hasPrevious := previousPeriodInLocation(q.From, q.To, loc)
 	if hasPrevious {
 		previous, queryErr := h.Repo.GetCustomEvents(r.Context(), q.SiteID, previousFrom, previousTo)
 		if queryErr != nil {
-			log.Printf("[GetCustomEvents] previous-period query error: %v", queryErr)
-			http.Error(w, "Query failed", http.StatusInternalServerError)
+			writeQueryError(w, "GetCustomEvents", queryErr)
 			return
 		}
 
@@ -311,6 +407,9 @@ func (h *Handler) GetCustomEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetCustomEventTimeSeries(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
@@ -323,64 +422,71 @@ func (h *Handler) GetCustomEventTimeSeries(w http.ResponseWriter, r *http.Reques
 
 	result, err := h.Repo.GetCustomEventTimeSeries(r.Context(), q.SiteID, eventName, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetCustomEventTimeSeries] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetCustomEventTimeSeries", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetDevices(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.Repo.GetDevices(r.Context(), q.SiteID, q.From, q.To)
+	result, err := h.Repo.GetDevicesFiltered(r.Context(), q.SiteID, q.From, q.To, q.Filter)
 	if err != nil {
-		log.Printf("[GetDevices] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetDevices", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetTimeSeries(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetPageviewsTimeSeries(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetTimeSeries] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetTimeSeries", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetUniqueVisitorsTimeSeries(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetUniqueVisitorsTimeSeries(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetUniqueVisitorsTimeSeries] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetUniqueVisitorsTimeSeries", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) GetSessionsTimeSeries(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
 	q, ok := parseStatsQuery(w, r)
 	if !ok {
 		return
 	}
 	result, err := h.Repo.GetSessionsTimeSeries(r.Context(), q.SiteID, q.From, q.To)
 	if err != nil {
-		log.Printf("[GetSessionsTimeSeries] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "GetSessionsTimeSeries", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -389,8 +495,7 @@ func (h *Handler) GetSessionsTimeSeries(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) ListSites(w http.ResponseWriter, r *http.Request) {
 	result, err := h.Repo.GetSites(r.Context())
 	if err != nil {
-		log.Printf("[ListSites] query error: %v", err)
-		http.Error(w, "Query failed", http.StatusInternalServerError)
+		writeQueryError(w, "ListSites", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -401,19 +506,11 @@ func (h *Handler) Sites(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.ListSites(w, r)
 	case http.MethodPost:
-		if h.adminToken == "" {
-			http.Error(w, "Site management is disabled until IRIS_ADMIN_TOKEN is configured", http.StatusServiceUnavailable)
+		if !h.requireAdminAuth(w, r) {
 			return
 		}
-		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if len(provided) != len(h.adminToken) || subtle.ConstantTimeCompare([]byte(provided), []byte(h.adminToken)) != 1 {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		var site core.Site
-		if err := json.NewDecoder(r.Body).Decode(&site); err != nil {
-			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		if !decodeJSONBody(w, r, &site) {
 			return
 		}
 		if len(site.ID) > maxIdentifierLength || len(site.Name) > 200 || len(site.Domains) > 20 {
@@ -421,21 +518,37 @@ func (h *Handler) Sites(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.Repo.CreateSite(r.Context(), &site); err != nil {
+			if errors.Is(err, core.ErrDomainTaken) {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			log.Printf("[Sites] create error: %v", err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, http.StatusCreated, site)
+	case http.MethodDelete:
+		if !h.requireAdminAuth(w, r) {
+			return
+		}
+		siteID := strings.TrimSpace(r.URL.Query().Get("site_id"))
+		if siteID == "" {
+			http.Error(w, "site_id is required", http.StatusBadRequest)
+			return
+		}
+		if err := h.Repo.DeleteSite(r.Context(), siteID); err != nil {
+			writeQueryError(w, "Sites", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	default:
-		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
+		w.Header().Set("Allow", "GET, POST, DELETE")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
 
 func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
 	status, err := h.Repo.GetSystemStatus(r.Context())
@@ -448,11 +561,32 @@ func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 }
 
 func previousPeriod(from, to string) (string, string, bool) {
-	start, ok := parsePeriodTime(from, false)
+	return previousPeriodInLocation(from, to, time.UTC)
+}
+
+func previousPeriodInLocation(from, to string, loc *time.Location) (string, string, bool) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	fromTrim := strings.TrimSpace(from)
+	toTrim := strings.TrimSpace(to)
+	// Preserve date-only symmetry in site-local timezone (no UTC offset skew, hits projection fast path).
+	if len(fromTrim) == len("2006-01-02") && len(toTrim) == len("2006-01-02") {
+		startDate, err1 := time.ParseInLocation("2006-01-02", fromTrim, loc)
+		endDate, err2 := time.ParseInLocation("2006-01-02", toTrim, loc)
+		if err1 == nil && err2 == nil && !endDate.Before(startDate) {
+			days := int(endDate.Sub(startDate)/(24*time.Hour)) + 1
+			prevEnd := startDate.AddDate(0, 0, -1)
+			prevStart := prevEnd.AddDate(0, 0, -(days - 1))
+			return prevStart.Format("2006-01-02"), prevEnd.Format("2006-01-02"), true
+		}
+	}
+
+	start, ok := parsePeriodTime(fromTrim, false)
 	if !ok {
 		return "", "", false
 	}
-	end, ok := parsePeriodTime(to, true)
+	end, ok := parsePeriodTime(toTrim, true)
 	if !ok || !end.After(start) {
 		return "", "", false
 	}
@@ -496,26 +630,64 @@ func percentChange(current, previous int) float64 {
 	return math.Round(change*10) / 10
 }
 
-func truncateStrings(data any, maxLen int) any {
+func percentChangeFloat(current, previous float64) float64 {
+	if previous == 0 {
+		if current == 0 {
+			return 0
+		}
+		return 100
+	}
+	change := ((current - previous) / previous) * 100
+	return math.Round(change*10) / 10
+}
+
+// sanitizeProperties truncates strings on UTF-8 rune boundaries and enforces
+// depth/key/slice bounds to prevent abusive payloads.
+func sanitizeProperties(data any, maxLen, depth int) any {
+	if depth > maxPropertyDepth {
+		return nil
+	}
 	switch v := data.(type) {
 	case string:
-		if len(v) > maxLen {
-			return v[:maxLen] + "..."
-		}
-		return v
+		return truncateRunes(v, maxLen)
 	case map[string]any:
-		out := make(map[string]any, len(v))
+		out := make(map[string]any, min(len(v), maxPropertyKeys))
+		count := 0
 		for key, val := range v {
-			out[key] = truncateStrings(val, maxLen)
+			if count >= maxPropertyKeys {
+				break
+			}
+			cleanKey := truncateRunes(key, 64)
+			sanitized := sanitizeProperties(val, maxLen, depth+1)
+			if sanitized != nil {
+				out[cleanKey] = sanitized
+				count++
+			}
 		}
 		return out
 	case []any:
-		out := make([]any, len(v))
-		for i, val := range v {
-			out[i] = truncateStrings(val, maxLen)
+		limit := min(len(v), maxPropertySliceLen)
+		out := make([]any, 0, limit)
+		for i := 0; i < limit; i++ {
+			sanitized := sanitizeProperties(v[i], maxLen, depth+1)
+			if sanitized != nil {
+				out = append(out, sanitized)
+			}
 		}
 		return out
 	default:
 		return data
 	}
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:maxRunes]) + "..."
+}
+
+func truncateStrings(data any, maxLen int) any {
+	return sanitizeProperties(data, maxLen, 0)
 }

@@ -211,7 +211,7 @@ func VerifyAggregates(ctx context.Context, config Config, manifest []PlannedEven
 	expectedReferrers := map[string]map[string]struct{}{}
 	expectedVitals := map[string][]float64{}
 	visitors := map[string]struct{}{}
-	sessions := map[string]struct{}{}
+	sessions := map[string]int{}
 
 	for _, planned := range manifest {
 		if _, ok := accepted[planned.Sequence]; !ok {
@@ -229,7 +229,7 @@ func VerifyAggregates(ctx context.Context, config Config, manifest []PlannedEven
 
 		expectedStats.Pageviews++
 		visitors[planned.Event.VisitorID] = struct{}{}
-		sessions[planned.Event.SessionID] = struct{}{}
+		sessions[planned.Event.SessionID]++
 		pathname := planned.Event.Pathname
 		if pathname == "" {
 			if parsed, err := url.Parse(planned.Event.URL); err == nil {
@@ -251,6 +251,16 @@ func VerifyAggregates(ctx context.Context, config Config, manifest []PlannedEven
 	}
 	expectedStats.UniqueVisitors = len(visitors)
 	expectedStats.Sessions = len(sessions)
+	if expectedStats.Sessions > 0 {
+		bounces := 0
+		for _, pv := range sessions {
+			if pv <= 1 {
+				bounces++
+			}
+		}
+		expectedStats.BounceRate = math.Round((float64(bounces)/float64(expectedStats.Sessions))*1000) / 10
+		expectedStats.ViewsPerSession = math.Round((float64(expectedStats.Pageviews)/float64(expectedStats.Sessions))*10) / 10
+	}
 
 	checks := []AggregateCheck{
 		verifyJSONAggregate(ctx, config, "stats", "/api/stats", expectedStats),
@@ -323,7 +333,10 @@ func verifyJSONAggregate(ctx context.Context, config Config, name, path string, 
 func canonicalAggregate(value any) any {
 	switch typed := value.(type) {
 	case *core.StatsResult:
-		return *typed
+		// Normalize wall-clock session duration for live-timestamped runs.
+		copyStats := *typed
+		copyStats.AvgDurationSec = 0
+		return copyStats
 	case *[]core.PageStat:
 		result := append([]core.PageStat(nil), (*typed)...)
 		sort.Slice(result, func(i, j int) bool {
@@ -566,8 +579,8 @@ func verifyDateWindows(ctx context.Context, config Config) []AggregateCheck {
 	timeURL := config.TargetURL + "/api/stats?site_id=" + url.QueryEscape(siteID) +
 		"&from=2026-03-24T12%3A00%3A00Z&to=2026-03-25T00%3A00%3A00Z"
 	return []AggregateCheck{
-		verifyStatsURL(ctx, config, "date-window-day", dayURL, core.StatsResult{Pageviews: 2, UniqueVisitors: 2, Sessions: 2}),
-		verifyStatsURL(ctx, config, "date-window-time", timeURL, core.StatsResult{Pageviews: 2, UniqueVisitors: 2, Sessions: 2}),
+		verifyStatsURL(ctx, config, "date-window-day", dayURL, core.StatsResult{Pageviews: 2, UniqueVisitors: 2, Sessions: 2, BounceRate: 100, ViewsPerSession: 1}),
+		verifyStatsURL(ctx, config, "date-window-time", timeURL, core.StatsResult{Pageviews: 2, UniqueVisitors: 2, Sessions: 2, BounceRate: 100, ViewsPerSession: 1}),
 	}
 }
 
