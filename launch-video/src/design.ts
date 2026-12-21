@@ -17,6 +17,11 @@ export const { fontFamily: serif } = loadInstrumentSerif("normal", {
   subsets: ["latin"],
 });
 
+export const { fontFamily: serifItalic } = loadInstrumentSerif("italic", {
+  weights: ["400"],
+  subsets: ["latin"],
+});
+
 export const colors = {
   paper: "#f2efe7",
   raised: "#faf8f2",

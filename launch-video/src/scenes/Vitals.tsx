@@ -16,7 +16,7 @@ export const Vitals: React.FC = () => {
           height: 940,
           overflow: "hidden",
           position: "relative",
-          scale: interpolate(frame, [0, 26, 239], [0.92, 0.99, 1.06], {
+          scale: interpolate(frame, [0, 26, 239], [0.91, 0.95, 1.0], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(...ease),
@@ -35,7 +35,7 @@ export const Vitals: React.FC = () => {
           style={{ height: "100%", width: "100%" }}
         />
       </div>
-      <div style={{ bottom: 62, color: colors.green, fontFamily: mono, fontSize: 17, letterSpacing: ".13em", position: "absolute", right: 86, textTransform: "uppercase" }}>
+      <div style={{ background: colors.paper, border: `1px solid ${colors.rule}`, bottom: 20, color: colors.green, fontFamily: mono, fontSize: 16, letterSpacing: ".12em", padding: "8px 16px", position: "absolute", right: 56, textTransform: "uppercase", zIndex: 10 }}>
         See how it feels · Real users · Real performance
       </div>
     </AbsoluteFill>

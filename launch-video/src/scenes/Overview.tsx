@@ -17,7 +17,7 @@ export const Overview: React.FC = () => {
           opacity: interpolate(frame, [0, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
           overflow: "hidden",
           position: "relative",
-          scale: interpolate(frame, [0, 36, 250, 359], [0.9, 0.96, 1.02, 1.06], {
+          scale: interpolate(frame, [0, 36, 250, 359], [0.9, 0.94, 0.98, 1.0], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(...ease),
@@ -36,7 +36,7 @@ export const Overview: React.FC = () => {
           style={{ height: "100%", width: "100%" }}
         />
       </div>
-      <div style={{ bottom: 62, color: colors.ink, fontFamily: mono, fontSize: 17, letterSpacing: ".13em", position: "absolute", right: 86, textTransform: "uppercase" }}>
+      <div style={{ background: colors.paper, border: `1px solid ${colors.rule}`, bottom: 20, color: colors.ink, fontFamily: mono, fontSize: 16, letterSpacing: ".12em", padding: "8px 16px", position: "absolute", right: 56, textTransform: "uppercase", zIndex: 10 }}>
         Your traffic · Filter · Compare · Understand
       </div>
     </AbsoluteFill>

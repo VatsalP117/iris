@@ -1,0 +1,60 @@
+# Iris Analytics — LLM & Coding Agent Setup Guide
+
+Iris Analytics is an open-source, single-binary Go + SQLite Product OS: web analytics, bounce rate & session duration, custom events + JSON property breakdowns, multi-step funnels, real-user Core Web Vitals, deterministic feature flags, frontend error tracking, IrisQL read-only SQL explorer, SSE live stream, and a built-in MCP server.
+
+## 1. Self-Host (One Container or Single Binary)
+```bash
+IRIS_ADMIN_TOKEN='replace-with-a-random-token' docker compose up -d
+```
+Server listens on http://localhost:8081 (container port 8080) with dashboard + /t.js tracker embedded in one 13 MB Go binary.
+
+## 2. Register a Site
+```bash
+curl -X POST http://localhost:8081/api/sites \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer replace-with-a-random-token' \
+  -d '{"site_id":"my-app","name":"My App","timezone":"UTC","retention_days":365,"domains":["localhost","example.com"]}'
+```
+
+## 3. Install Tracking
+Option A — Drop-in Script Tag (Zero Bundler):
+```html
+<script defer src="https://analytics.yourdomain.com/t.js" data-site="my-app" data-errors="true"></script>
+```
+Declarative HTML custom events: `<button data-iris-event="signup_clicked" data-iris-prop-plan="pro">Sign up</button>`
+
+Option B — TypeScript / React / Next.js SDK:
+```bash
+npm install iris-analytics
+```
+```ts
+import { Iris } from "iris-analytics";
+
+export const iris = new Iris({
+  host: "https://analytics.yourdomain.com",
+  siteId: "my-app",
+  autocapture: { pageviews: true, webvitals: true, errors: true, rageClicks: true },
+  batching: { maxSize: 10, flushInterval: 5000 },
+});
+// Call inside useEffect on client:
+iris.start();
+// Custom events + properties:
+iris.track("checkout_completed", { plan: "pro", billing: "annual" });
+// Feature flags:
+await iris.loadFlags();
+if (iris.isFeatureEnabled("new-pricing")) { /* ... */ }
+```
+
+## 4. Connect Native MCP Server to Cursor / Claude Code / Antigravity
+```json
+{
+  "mcpServers": {
+    "iris": {
+      "command": "/path/to/iris-server",
+      "args": ["mcp"],
+      "env": { "DB_PATH": "/path/to/data/iris.db" }
+    }
+  }
+}
+```
+Exposed MCP tools: `iris_list_sites`, `iris_get_overview`, `iris_get_vitals`, `iris_query_funnel`, `iris_get_errors`, `iris_manage_flags`, `iris_run_sql`.
