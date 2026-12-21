@@ -3,15 +3,21 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	dashboardembed "github.com/VatsalP117/iris/dashboard"
 	"github.com/VatsalP117/iris/pkg/api"
 	"github.com/VatsalP117/iris/pkg/db"
 )
@@ -20,8 +26,11 @@ func main() {
 	port := getEnv("PORT", "8080")
 	dbPath := getEnv("DB_PATH", "./data/iris.db")
 
-	if err := os.MkdirAll("data", 0755); err != nil {
-		log.Fatal("Failed to create data directory:", err)
+	dbDir := filepath.Dir(dbPath)
+	if dbDir != "" && dbDir != "." {
+		if err := os.MkdirAll(dbDir, 0755); err != nil {
+			log.Fatal("Failed to create database directory:", err)
+		}
 	}
 
 	sqliteRepo, err := db.NewSqliteDB(dbPath)
@@ -29,6 +38,7 @@ func main() {
 		log.Fatal("Failed to initialize database:", err)
 	}
 	defer sqliteRepo.Close()
+
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "rebuild-projections":
@@ -48,6 +58,7 @@ func main() {
 			log.Fatalf("Unknown command %q", os.Args[1])
 		}
 	}
+
 	if _, err := sqliteRepo.ProjectPending(context.Background(), 1000); err != nil {
 		if errors.Is(err, db.ErrProjectionVersionMismatch) {
 			log.Printf("Iris projection version changed; rebuilding derived analytics")
@@ -58,6 +69,7 @@ func main() {
 			log.Fatalf("Failed to initialize analytics projections: %v", err)
 		}
 	}
+
 	if os.Getenv("IRIS_LAB_PPROF") == "1" {
 		if rawExtraPages := os.Getenv("IRIS_LAB_DB_EXTRA_PAGES"); rawExtraPages != "" {
 			extraPages, parseErr := strconv.Atoi(rawExtraPages)
@@ -74,12 +86,23 @@ func main() {
 		}
 	}
 
+	var allowedOrigins []string
+	if raw := strings.TrimSpace(os.Getenv("IRIS_ALLOWED_ORIGINS")); raw != "" {
+		allowedOrigins = strings.Split(raw, ",")
+	}
+	productCORS := func(h http.HandlerFunc) http.HandlerFunc {
+		return api.NewProductCORSMiddleware(allowedOrigins, h)
+	}
+
 	handler := api.NewHandlerWithAdminToken(sqliteRepo, os.Getenv("IRIS_ADMIN_TOKEN"))
 	mux := http.NewServeMux()
 
+	// Event ingestion + public flag evaluation
 	mux.HandleFunc("/api/event", api.NewCORSMiddleware(handler.TrackEvent))
 	mux.HandleFunc("/api/events", api.NewCORSMiddleware(handler.TrackBatchEvents))
+	mux.HandleFunc("/api/flags/evaluate", api.NewCORSMiddleware(handler.EvaluateFeatureFlags))
 
+	// Core analytics reads (v2 compatible + cross-filter enabled)
 	mux.HandleFunc("/api/stats", api.NewCORSMiddleware(handler.GetStats))
 	mux.HandleFunc("/api/site-trends", api.NewCORSMiddleware(handler.GetSiteTrends))
 	mux.HandleFunc("/api/pages", api.NewCORSMiddleware(handler.GetPages))
@@ -90,11 +113,26 @@ func main() {
 	mux.HandleFunc("/api/vitals/score", api.NewCORSMiddleware(handler.GetPerformanceScore))
 	mux.HandleFunc("/api/custom-events", api.NewCORSMiddleware(handler.GetCustomEvents))
 	mux.HandleFunc("/api/custom-events/timeseries", api.NewCORSMiddleware(handler.GetCustomEventTimeSeries))
+	mux.HandleFunc("/api/custom-events/properties", productCORS(handler.GetCustomEventProperties))
 	mux.HandleFunc("/api/devices", api.NewCORSMiddleware(handler.GetDevices))
 	mux.HandleFunc("/api/timeseries", api.NewCORSMiddleware(handler.GetTimeSeries))
 	mux.HandleFunc("/api/timeseries/visitors", api.NewCORSMiddleware(handler.GetUniqueVisitorsTimeSeries))
 	mux.HandleFunc("/api/timeseries/sessions", api.NewCORSMiddleware(handler.GetSessionsTimeSeries))
-	mux.HandleFunc("/api/sites", api.NewCORSMiddleware(handler.Sites))
+
+	// Product OS v3 endpoints
+	mux.HandleFunc("/api/overview", productCORS(handler.GetOverview))
+	mux.HandleFunc("/api/sites/summary", productCORS(handler.GetSitesSummary))
+	mux.HandleFunc("/api/sites", productCORS(handler.Sites))
+	mux.HandleFunc("/api/funnels/query", productCORS(handler.QueryFunnel))
+	mux.HandleFunc("/api/funnels", productCORS(handler.Funnels))
+	mux.HandleFunc("/api/flags", productCORS(handler.FeatureFlags))
+	mux.HandleFunc("/api/annotations", productCORS(handler.Annotations))
+	mux.HandleFunc("/api/errors", productCORS(handler.GetErrors))
+	mux.HandleFunc("/api/sql", productCORS(handler.ExecuteSQL))
+	mux.HandleFunc("/api/live", productCORS(handler.StreamLive))
+	mux.HandleFunc("/api/live/active", productCORS(handler.GetLiveActive))
+
+	// Health & status
 	mux.HandleFunc("/api/status", api.NewCORSMiddleware(handler.Status))
 	mux.HandleFunc("/healthz", handler.Status)
 
@@ -103,13 +141,18 @@ func main() {
 		log.Printf("Iris Reliability Lab profiling enabled on /debug/pprof/")
 	}
 
-	dashboardDir := getEnv("DASHBOARD_DIR", "./dashboard/dist")
-	fs := http.FileServer(http.Dir(dashboardDir))
-	mux.Handle("/", fs)
+	// Serve embedded dashboard (single-binary default) or DASHBOARD_DIR override.
+	mux.Handle("/", buildDashboardHandler(os.Getenv("DASHBOARD_DIR")))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go runMaintenance(ctx, sqliteRepo)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runMaintenance(ctx, sqliteRepo)
+	}()
 
 	server := &http.Server{
 		Addr:              ":" + port,
@@ -136,7 +179,46 @@ func main() {
 		if !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("Iris server error: %v", err)
 		}
+		stop()
 	}
+
+	// Wait cleanly for background projector/retention before defer sqliteRepo.Close().
+	wg.Wait()
+}
+
+func buildDashboardHandler(overrideDir string) http.Handler {
+	var fileSystem fs.FS
+	if strings.TrimSpace(overrideDir) != "" {
+		fileSystem = os.DirFS(overrideDir)
+	} else if sub, err := fs.Sub(dashboardembed.DistFS, "dist"); err == nil {
+		fileSystem = sub
+	} else {
+		fileSystem = os.DirFS("./dashboard/dist")
+	}
+
+	fileServer := http.FileServer(http.FS(fileSystem))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if cleanPath == "" || cleanPath == "." {
+			cleanPath = "index.html"
+		}
+		if strings.HasPrefix(cleanPath, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		if f, err := fileSystem.Open(cleanPath); err == nil {
+			_ = f.Close()
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+		// SPA fallback for client-side routes (/sites, /funnels, /flags, /sql, etc.)
+		if idx, err := fs.ReadFile(fileSystem, "index.html"); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = w.Write(idx)
+			return
+		}
+		http.NotFound(w, r)
+	})
 }
 
 func runMaintenance(ctx context.Context, repo *db.SqliteRepository) {
@@ -147,14 +229,14 @@ func runMaintenance(ctx context.Context, repo *db.SqliteRepository) {
 
 	project := func() {
 		for {
-			count, err := repo.ProjectPending(ctx, 1000)
+			count, err := repo.ProjectPending(ctx, 500)
 			if err != nil {
 				if ctx.Err() == nil {
 					log.Printf("[Projector] error: %v", err)
 				}
 				return
 			}
-			if count < 1000 {
+			if count < 500 {
 				return
 			}
 		}
@@ -174,10 +256,13 @@ func runMaintenance(ctx context.Context, repo *db.SqliteRepository) {
 
 	project()
 	applyRetention()
+	notify := repo.ProjectionNotify()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-notify:
+			project()
 		case <-projectorTicker.C:
 			project()
 		case <-retentionTicker.C:

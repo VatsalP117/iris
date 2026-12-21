@@ -26,6 +26,9 @@ func TestNewSqliteDB_CreatesVersionedV2Schema(t *testing.T) {
 		"daily_visitors",
 		"daily_sessions",
 		"projection_checkpoints",
+		"feature_flags",
+		"annotations",
+		"saved_funnels",
 	} {
 		var found string
 		if err := repo.db.QueryRow(
@@ -39,8 +42,8 @@ func TestNewSqliteDB_CreatesVersionedV2Schema(t *testing.T) {
 	if err := repo.db.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("read schema version: %v", err)
 	}
-	if version != 2 {
-		t.Fatalf("schema version = %d, want 2", version)
+	if version != 3 {
+		t.Fatalf("schema version = %d, want 3", version)
 	}
 }
 

@@ -15,7 +15,19 @@ const (
 	maxIdentifierLength = 128
 	maxURLLength        = 2048
 	maxFutureClockSkew  = 5 * time.Minute
+	maxPropertyDepth    = 8
+	maxPropertyKeys     = 64
+	maxPropertySliceLen = 50
 )
+
+var allowedReservedEvents = map[string]struct{}{
+	"$pageview":            {},
+	"$click":               {},
+	"$web_vital":           {},
+	"$exception":           {},
+	"$rage_click":          {},
+	"$feature_flag_called": {},
+}
 
 func (h *Handler) prepareIncomingEvent(
 	ctx context.Context,
@@ -29,20 +41,24 @@ func (h *Handler) prepareIncomingEvent(
 	event.SessionID = strings.TrimSpace(event.SessionID)
 	event.VisitorID = strings.TrimSpace(event.VisitorID)
 
-	for field, value := range map[string]string{
-		"id": event.ID, "event name": event.EventName, "site id": event.SiteID,
-		"session id": event.SessionID, "visitor id": event.VisitorID,
+	for _, pair := range [5][2]string{
+		{"id", event.ID},
+		{"event name", event.EventName},
+		{"site id", event.SiteID},
+		{"session id", event.SessionID},
+		{"visitor id", event.VisitorID},
 	} {
-		if value == "" {
-			return fmt.Errorf("%s is required", field)
+		if pair[1] == "" {
+			return fmt.Errorf("%s is required", pair[0])
 		}
-		if len(value) > maxIdentifierLength {
-			return fmt.Errorf("%s exceeds %d characters", field, maxIdentifierLength)
+		if len(pair[1]) > maxIdentifierLength {
+			return fmt.Errorf("%s exceeds %d characters", pair[0], maxIdentifierLength)
 		}
 	}
-	if strings.HasPrefix(event.EventName, "$") &&
-		event.EventName != "$pageview" && event.EventName != "$click" && event.EventName != "$web_vital" {
-		return fmt.Errorf("unsupported reserved event name %q", event.EventName)
+	if strings.HasPrefix(event.EventName, "$") {
+		if _, ok := allowedReservedEvents[event.EventName]; !ok {
+			return fmt.Errorf("unsupported reserved event name %q", event.EventName)
+		}
 	}
 	if strings.IndexFunc(event.EventName, unicode.IsControl) >= 0 {
 		return fmt.Errorf("event name contains control characters")
@@ -106,7 +122,12 @@ func (h *Handler) prepareIncomingEvent(
 	if event.Properties == nil {
 		event.Properties = map[string]any{}
 	} else {
-		event.Properties = truncateStrings(event.Properties, 200).(map[string]any)
+		sanitized, ok := sanitizeProperties(event.Properties, 200, 0).(map[string]any)
+		if !ok {
+			event.Properties = map[string]any{}
+		} else {
+			event.Properties = sanitized
+		}
 	}
 	return nil
 }

@@ -10,21 +10,28 @@ func TestPreviousPeriodMatchesCurrentDuration(t *testing.T) {
 	if !ok {
 		t.Fatal("previousPeriod returned ok=false")
 	}
+	if previousFrom != "2026-06-24" {
+		t.Fatalf("unexpected previous start: %s", previousFrom)
+	}
+	if previousTo != "2026-06-30" {
+		t.Fatalf("unexpected previous end: %s", previousTo)
+	}
 
-	start, err := time.Parse(time.RFC3339Nano, previousFrom)
+	// Verify RFC3339 timestamp windows also shift cleanly.
+	tsFrom, tsTo, ok := previousPeriod("2026-07-02T00:00:00Z", "2026-07-02T23:59:59Z")
+	if !ok {
+		t.Fatal("previousPeriod returned ok=false for RFC3339 window")
+	}
+	start, err := time.Parse(time.RFC3339Nano, tsFrom)
 	if err != nil {
 		t.Fatalf("failed to parse previous start: %v", err)
 	}
-	end, err := time.Parse(time.RFC3339Nano, previousTo)
+	end, err := time.Parse(time.RFC3339Nano, tsTo)
 	if err != nil {
 		t.Fatalf("failed to parse previous end: %v", err)
 	}
-
-	if start.Format("2006-01-02") != "2026-06-24" {
-		t.Fatalf("unexpected previous start: %s", start)
-	}
-	if end.Format("2006-01-02") != "2026-06-30" {
-		t.Fatalf("unexpected previous end: %s", end)
+	if start.Format("2006-01-02") != "2026-07-01" || end.Format("2006-01-02") != "2026-07-01" {
+		t.Fatalf("unexpected RFC3339 previous window: %s..%s", start, end)
 	}
 }
 
