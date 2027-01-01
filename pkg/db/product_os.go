@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VatsalP117/iris/pkg/core"
+	sqlite3 "github.com/mattn/go-sqlite3"
 )
 
 // --- Multi-Step Funnels ---
@@ -526,6 +527,11 @@ var forbiddenSQLTokens = []string{
 	"REPLACE", "ATTACH", "DETACH", "VACUUM", "REINDEX", "PRAGMA",
 }
 
+const (
+	maxSQLValueBytes  = 1 << 20
+	maxSQLResultBytes = 4 << 20
+)
+
 func (r *SqliteRepository) ExecuteReadOnlySQL(ctx context.Context, rawQuery string, maxRows int) (*core.SQLQueryResult, error) {
 	query := strings.TrimSpace(rawQuery)
 	query = strings.TrimRight(query, "; \t\r\n")
@@ -563,12 +569,28 @@ func (r *SqliteRepository) ExecuteReadOnlySQL(ctx context.Context, rawQuery stri
 	}
 	defer roDB.Close()
 	roDB.SetMaxOpenConns(1)
-	if _, err := roDB.ExecContext(queryCtx, "PRAGMA query_only = ON"); err != nil {
+	conn, err := roDB.Conn(queryCtx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(queryCtx, "PRAGMA query_only = ON"); err != nil {
+		return nil, err
+	}
+	// Without this, one query such as randomblob(900000000) can exhaust memory.
+	if err := conn.Raw(func(driverConn any) error {
+		sqliteConn, ok := driverConn.(*sqlite3.SQLiteConn)
+		if !ok {
+			return fmt.Errorf("unexpected SQLite driver connection %T", driverConn)
+		}
+		sqliteConn.SetLimit(sqlite3.SQLITE_LIMIT_LENGTH, maxSQLValueBytes)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
 	start := time.Now()
-	rows, err := roDB.QueryContext(queryCtx, query)
+	rows, err := conn.QueryContext(queryCtx, query)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", core.ErrInvalidQuery, err)
 	}
@@ -580,8 +602,9 @@ func (r *SqliteRepository) ExecuteReadOnlySQL(ctx context.Context, rawQuery stri
 	}
 	resultRows := make([][]any, 0, 64)
 	truncated := false
+	resultBytes := 0
 	for rows.Next() {
-		if len(resultRows) >= maxRows {
+		if len(resultRows) >= maxRows || resultBytes >= maxSQLResultBytes {
 			truncated = true
 			break
 		}
@@ -597,11 +620,14 @@ func (r *SqliteRepository) ExecuteReadOnlySQL(ctx context.Context, rawQuery stri
 			if b, ok := v.([]byte); ok {
 				values[i] = string(b)
 			}
+			if text, ok := values[i].(string); ok {
+				resultBytes += len(text)
+			}
 		}
 		resultRows = append(resultRows, values)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", core.ErrInvalidQuery, err)
 	}
 
 	return &core.SQLQueryResult{
