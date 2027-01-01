@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
     paths:
       - "cmd/**"
       - "pkg/**"
@@ -24,7 +26,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: publish-server-image
+  group: publish-server-image-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -66,8 +68,9 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
+          build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           push: true
-          tags: ${{ env.IMAGE_NAME }}:build-${{ matrix.tag_suffix }}-${{ github.sha }}
+          tags: ${{ env.IMAGE_NAME }}:build-${{ matrix.tag_suffix }}-${{ github.ref_name }}-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -93,8 +96,12 @@ jobs:
 
       - name: Publish server image manifest
         run: |
-          docker buildx imagetools create \
-            --tag "${IMAGE_NAME}:latest" \
-            --tag "${IMAGE_NAME}:sha-${GITHUB_SHA}" \
-            "${IMAGE_NAME}:build-amd64-${GITHUB_SHA}" \
-            "${IMAGE_NAME}:build-arm64-${GITHUB_SHA}"
+          # Releases publish :latest and :X.Y.Z. Merges to main publish :edge.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tags=(--tag "${IMAGE_NAME}:latest" --tag "${IMAGE_NAME}:${GITHUB_REF_NAME#v}")
+          else
+            tags=(--tag "${IMAGE_NAME}:edge" --tag "${IMAGE_NAME}:sha-${GITHUB_SHA}")
+          fi
+          docker buildx imagetools create "${tags[@]}" \
+            "${IMAGE_NAME}:build-amd64-${GITHUB_REF_NAME}-${GITHUB_SHA}" \
+            "${IMAGE_NAME}:build-arm64-${GITHUB_REF_NAME}-${GITHUB_SHA}"
