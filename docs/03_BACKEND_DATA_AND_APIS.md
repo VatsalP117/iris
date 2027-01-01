@@ -24,11 +24,11 @@ Iris remains a modular monolith. Handlers call repository operations directly;
 there is no separate service layer. The server also runs a maintenance goroutine
 for checkpointed projections and retention.
 
-API routes are wrapped in permissive CORS. Ingest endpoints and most read
-endpoints do not authenticate callers. `POST /api/sites` is the exception: it
-requires `Authorization: Bearer <IRIS_ADMIN_TOKEN>` and returns 503 when the
-server has no admin token configured. Site listing and analytics reads remain
-unauthenticated.
+API routes are wrapped in permissive CORS. Ingest endpoints and flag
+evaluation do not authenticate callers. Everything else requires
+`Authorization: Bearer <IRIS_ADMIN_TOKEN>` and returns 503 when the server has
+no admin token configured. `IRIS_PUBLIC_DASHBOARD=1` opens reports, but not
+changes or SQL.
 
 ## Domain rules
 
@@ -137,7 +137,7 @@ sessions, and daily projections according to each site's
 | Method/path | Purpose | Important behavior |
 |---|---|---|
 | POST `/api/sites` | Register/update site | Requires admin bearer token; body has `site_id`, `name`, `timezone`, `retention_days`, `domains`; returns 201 |
-| GET `/api/sites` | List site records | Currently unauthenticated |
+| GET `/api/sites` | List site records | Requires the admin token |
 | POST `/api/event` | Ingest one event | Validates and normalizes; idempotent by client `id`; returns 202 |
 | POST `/api/events` | Ingest batch | Maximum 50; one atomic transaction; returns 202 |
 | GET `/api/stats` | Pageviews, unique visitors, sessions | Raw pageview aggregates |

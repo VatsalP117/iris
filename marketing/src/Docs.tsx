@@ -92,6 +92,9 @@ export default function Docs() {
 docker logs iris`}
           />
           <p>
+            Your dashboard is private. Open the setup link once to sign in. To let anyone view your reports, set <code>IRIS_PUBLIC_DASHBOARD=1</code>.
+          </p>
+          <p>
             Deploying on <strong>Dokploy</strong>, <strong>Coolify</strong>, or <strong>Portainer</strong>? Paste <code>deploy/dokploy-compose.yml</code> from the repo. You can also register sites programmatically via the API:
           </p>
           <CodeBlock
@@ -230,7 +233,7 @@ GET  /t.js                           # Embedded zero-bundler tracker script
 
 GET  /api/overview                   # Combined overview BFF (stats, series, pages, refs, devices)
 GET  /api/live                       # Real-time SSE stream (active visitors + live events)
-GET  /api/sites | POST | DELETE      # Site registry (Bearer $IRIS_ADMIN_TOKEN for POST/DELETE)
+GET  /api/sites | POST | DELETE      # Site registry (all dashboard routes need Bearer $IRIS_ADMIN_TOKEN)
 GET  /api/sites/summary              # Multi-site rollups, 7d sparklines & real vitals health
 
 GET  /api/custom-events              # Custom event counts, conversion & period change

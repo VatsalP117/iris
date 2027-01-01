@@ -66,9 +66,9 @@ events, Iris rejects timezone changes so historical day and identity semantics
 cannot silently split.
 
 Site IDs and browser-visible ingest identifiers are not secrets. The admin token
-must remain server-side and should be a long random value. `GET /api/sites`,
-analytics reads, and event ingestion remain unauthenticated; authorization for
-those surfaces is still a separate concern.
+should be a long random value. All dashboard APIs require it unless
+`IRIS_PUBLIC_DASHBOARD=1`. Event ingestion and flag evaluation stay open because
+browsers call them directly.
 
 ## Event wire contract
 

@@ -77,7 +77,7 @@ Severity is impact under a plausible Internet-accessible deployment. Confidence 
 
 #### S-01: all analytics reads and site enumeration are unauthenticated
 
-- **Status:** Confirmed; high confidence.
+- **Status:** Fixed in v3.0.0. `pkg/api/access.go` requires the admin token for every `/api/` route except ingestion, flag evaluation, and `/api/config`. `IRIS_PUBLIC_DASHBOARD=1` opts back in to public reports. The original finding is kept below.
 - **Evidence:** every route in `cmd/server/main.go:47-64`; handlers contain no identity check; dashboard API supplies no credential.
 - **Impact:** anyone reaching the server can call `/api/sites`, then read URLs, referrers, traffic, custom product events, and performance by site.
 - **Exploitability caveat:** network-layer restrictions may exist outside the repository; unknown.
