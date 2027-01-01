@@ -84,7 +84,7 @@ export default function App() {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <a href="/#demo">Preview</a>
+            <a href="https://demo.iris-analytics.site/">Demo</a>
             <a href="/#features">Features</a>
             <a href="/#compare">Compare</a>
             <Link to="/docs">Docs</Link>
@@ -156,7 +156,7 @@ export function Home() {
           </p>
 
           <div className="hero-cta-row">
-            <a href="#demo" className="btn btn-violet">See how it looks ↓</a>
+            <a href="https://demo.iris-analytics.site/" className="btn btn-violet">Try the live demo →</a>
             <Link to="/docs#self-hosting" className="btn btn-primary">Install Iris →</Link>
             <button type="button" className="cmd-copy" onClick={copyHeroCmd}>
               <span style={{ color: "#8d82ff" }}>$</span>
