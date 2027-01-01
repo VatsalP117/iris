@@ -15,7 +15,7 @@ import (
 const (
 	protocolVersion = "2024-11-05"
 	serverName      = "iris-analytics"
-	serverVersion   = "3.0.0"
+	serverVersion   = "3.0.1"
 )
 
 type Server struct {
