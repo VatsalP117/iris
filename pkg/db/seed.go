@@ -21,7 +21,7 @@ func (r *SqliteRepository) SeedDemo(ctx context.Context) error {
 			Domains:       []string{"iris.dev", "localhost"},
 		},
 		{
-			ID:            "acme-saas",
+			ID:            "side-project",
 			Name:          "Acme SaaS",
 			Timezone:      "UTC",
 			RetentionDays: 180,
@@ -49,18 +49,21 @@ func (r *SqliteRepository) SeedDemo(ctx context.Context) error {
 
 	// Generate 30 days of realistic traffic for iris-demo + acme-saas
 	for dayOffset := 29; dayOffset >= 0; dayOffset-- {
-		dayBase := now.AddDate(0, 0, -dayOffset).Truncate(24 * time.Hour).Add(9 * time.Hour)
+		dayBase := now.AddDate(0, 0, -dayOffset).Truncate(24 * time.Hour).Add(7 * time.Hour)
 		if dayOffset == 0 {
 			dayBase = now.Add(-6 * time.Hour)
 		}
 		// Traffic ramps up toward launch day
-		sessionsToday := 10 + (30-dayOffset)/2
+		sessionsToday := 120 + (30-dayOffset)*6 + (dayOffset*37)%41
+		if weekday := dayBase.Weekday(); weekday == time.Saturday || weekday == time.Sunday {
+			sessionsToday = sessionsToday * 6 / 10
+		}
 		for s := 0; s < sessionsToday; s++ {
-			vid := fmt.Sprintf("demo-vis-%d-%d", dayOffset, s%14)
+			vid := fmt.Sprintf("demo-vis-%d-%d", dayOffset, s%(sessionsToday*4/5))
 			sid := fmt.Sprintf("demo-sess-%d-%d", dayOffset, s)
 			refIdx := (dayOffset + s) % len(referrers)
 			w := widths[(dayOffset*3+s)%len(widths)]
-			startT := dayBase.Add(time.Duration((s*19)%300) * time.Minute)
+			startT := dayBase.Add(time.Duration((s*19)%840) * time.Minute)
 			if startT.After(now) {
 				startT = now.Add(-time.Duration((s%45)+1) * time.Minute)
 			}
@@ -165,11 +168,11 @@ func (r *SqliteRepository) SeedDemo(ctx context.Context) error {
 				}
 			}
 
-			// Secondary site traffic (acme-saas)
+			// Secondary site traffic (side-project)
 			if s%3 == 0 {
-				acmePath := []string{"/", "/dashboard", "/billing"}[s%3]
+				acmePath := []string{"/", "/dashboard", "/billing"}[(s/3)%3]
 				batch = append(batch, &core.Event{
-					ID: nextID("acme"), EventName: "$pageview", SiteID: "acme-saas", Domain: "acme.app",
+					ID: nextID("acme"), EventName: "$pageview", SiteID: "side-project", Domain: "acme.app",
 					URL: "https://acme.app" + acmePath, Pathname: acmePath,
 					Referrer: "https://google.com/search", ReferrerHost: "google.com",
 					ScreenWidth: w, SessionID: "acme-" + sid, VisitorID: "acme-" + vid, Timestamp: startT,
@@ -177,7 +180,7 @@ func (r *SqliteRepository) SeedDemo(ctx context.Context) error {
 				})
 				if s%6 == 0 {
 					batch = append(batch, &core.Event{
-						ID: nextID("acme-wv"), EventName: "$web_vital", SiteID: "acme-saas", Domain: "acme.app",
+						ID: nextID("acme-wv"), EventName: "$web_vital", SiteID: "side-project", Domain: "acme.app",
 						URL: "https://acme.app" + acmePath, Pathname: acmePath,
 						ScreenWidth: w, SessionID: "acme-" + sid, VisitorID: "acme-" + vid, Timestamp: startT.Add(3 * time.Second),
 						Properties: map[string]any{"$name": "LCP", "$val": 1620.0},

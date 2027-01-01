@@ -29,7 +29,16 @@ COPY dashboard/embed_assets.go ./dashboard/embed_assets.go
 COPY --from=frontend-builder /app/dashboard/dist ./dashboard/dist
 COPY web/embed_assets.go ./web/embed_assets.go
 COPY --from=frontend-builder /app/web/dist ./web/dist
-RUN go build -tags embedassets -ldflags="-w -s" -o iris-server ./cmd/server
+ARG VERSION=dev
+# Static, with its own timezone data, so the same file runs on any Linux distribution.
+RUN go build -tags "embedassets timetzdata osusergo netgo" \
+  -ldflags="-w -s -X main.version=${VERSION} -linkmode external -extldflags '-static'" \
+  -o iris-server ./cmd/server
+
+
+# Exports only the Linux binary for GitHub releases.
+FROM scratch AS binary
+COPY --from=backend-builder /app/iris-server /iris-server
 
 
 # Minimal hardened runtime image (non-root + healthcheck).

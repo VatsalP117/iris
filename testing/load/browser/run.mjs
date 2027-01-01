@@ -1237,6 +1237,12 @@ async function abruptCloseScenario() {
             window.__iris.track("before-abrupt-close");
         });
         await page.close({ runBeforeUnload: true });
+        // close() returns before the page has unloaded, so wait for the event,
+        // then allow time for an unwanted duplicate to show up.
+        const deadline = Date.now() + 5000;
+        while (state.events.length === 0 && Date.now() < deadline) {
+            await wait(50);
+        }
         await wait(500);
         results.push({
             name,

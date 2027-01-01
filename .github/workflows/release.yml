@@ -140,4 +140,5 @@ jobs:
           gh release create "$release_tag" \
             --target "$GITHUB_SHA" \
             --title "$release_tag" \
+            --latest=false \
             --generate-notes

@@ -1,0 +1,105 @@
+name: Release server
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Pull requests that touch the build only check that the binaries build.
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".github/workflows/server-release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - name: Build static binary
+        run: docker buildx build --target binary --build-arg "VERSION=$GITHUB_REF_NAME" --output type=local,dest=out .
+      - name: Check and package
+        run: |
+          ./out/iris-server version
+          DB_PATH="$RUNNER_TEMP/iris.db" ./out/iris-server seed-demo
+          DB_PATH="$RUNNER_TEMP/iris.db" ./out/iris-server backup "$RUNNER_TEMP/backup.db"
+          cp LICENSE README.md out/
+          tar -C out -czf "iris-server-linux-${{ matrix.arch }}.tar.gz" iris-server LICENSE README.md
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-${{ matrix.arch }}
+          path: iris-server-*.tar.gz
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          version: "10.28.2"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Build dashboard and tracker
+        run: |
+          pnpm install --frozen-lockfile --filter @iris/dashboard --filter iris-analytics
+          pnpm --filter @iris/dashboard build
+          pnpm --filter iris-analytics build
+      - name: Build and package
+        env:
+          CGO_ENABLED: "1"
+          GOOS: darwin
+        run: |
+          for arch in arm64 amd64; do
+            clang_arch=$([ "$arch" = amd64 ] && echo x86_64 || echo arm64)
+            mkdir -p "out/$arch"
+            GOARCH=$arch CC="clang -arch $clang_arch" go build -tags "embedassets timetzdata" \
+              -ldflags="-w -s -X main.version=$GITHUB_REF_NAME" -o "out/$arch/iris-server" ./cmd/server
+            cp LICENSE README.md "out/$arch/"
+            tar -C "out/$arch" -czf "iris-server-macos-$arch.tar.gz" iris-server LICENSE README.md
+          done
+          ./out/arm64/iris-server version
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: iris-server-*.tar.gz
+
+  release:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd dist && sha256sum iris-server-*.tar.gz > checksums.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest \
+            --title "Iris $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

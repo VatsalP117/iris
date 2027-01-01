@@ -110,6 +110,19 @@ docker logs iris`}
     "domains": ["localhost", "example.com"]
   }'`}
           />
+          <h3>Without Docker</h3>
+          <p>
+            Download Iris for Linux or macOS from <a href="https://github.com/VatsalP117/iris/releases/latest">GitHub Releases</a>, unpack it, and run <code>./iris-server</code>.
+          </p>
+          <h3>Back up your data</h3>
+          <CodeBlock
+            title="Safe while Iris is running"
+            code={`docker exec iris ./iris-server backup /app/data/backup.db
+docker cp iris:/app/data/backup.db ./iris-backup.db`}
+          />
+          <p>
+            Do not copy <code>iris.db</code> directly, because recent events may be missing from the copy.
+          </p>
         </section>
 
         <section id="script-tag">

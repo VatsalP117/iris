@@ -94,7 +94,7 @@ export function FlagsPage({ site }: Props) {
                     <div className="card-header">
                         <div>
                             <h2>Create Feature Flag</h2>
-                            <p className="card-subtitle">Sub-microsecond deterministic SHA-256 rollouts cached in Go RAM</p>
+                            <p className="card-subtitle">Release a feature to some visitors first, and turn it off at any time</p>
                         </div>
                     </div>
                     <form className="card-body" onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: 12 }}>

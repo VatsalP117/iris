@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -207,5 +208,25 @@ func BenchmarkEvaluateFeatureFlags(b *testing.B) {
 		if _, err := repo.EvaluateFeatureFlags(ctx, "bench", "visitor-123", "/pricing"); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestExecuteReadOnlySQL_LimitsMemory(t *testing.T) {
+	repo, err := NewSqliteDB(filepath.Join(t.TempDir(), "limits.db"))
+	if err != nil {
+		t.Fatalf("NewSqliteDB: %v", err)
+	}
+	defer repo.Close()
+
+	if _, err := repo.ExecuteReadOnlySQL(context.Background(), "SELECT randomblob(900000000)", 10); !errors.Is(err, core.ErrInvalidQuery) {
+		t.Errorf("huge value error = %v, want ErrInvalidQuery", err)
+	}
+	result, err := repo.ExecuteReadOnlySQL(context.Background(),
+		"WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 100) SELECT randomblob(1000000) FROM c", 500)
+	if err != nil {
+		t.Fatalf("ExecuteReadOnlySQL: %v", err)
+	}
+	if !result.Truncated || result.RowCount > 5 {
+		t.Errorf("rows = %d, truncated = %t, want a small truncated result", result.RowCount, result.Truncated)
 	}
 }
