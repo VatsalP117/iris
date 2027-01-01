@@ -11,6 +11,8 @@ Traffic, funnels, custom events, feature flags, error tracking, page speed, and 
 - **Embedded Drop-In Tracker (`/t.js`) + npm SDK (`iris-analytics`):** SSR-safe TypeScript SDK with `autocapture` (pageviews, Core Web Vitals, JS errors, rage clicks), declarative `data-iris-event`, batch chunking (`<=50`), offline retry, and `iris.isFeatureEnabled()`.
 - **Built-In MCP Server (`POST /mcp` & `iris-server mcp`):** Remote Streamable HTTP MCP over HTTPS (with 1-click copy in Dashboard Settings) plus local stdio mode, exposing 7 live tools (`iris_list_sites`, `iris_get_overview`, `iris_get_vitals`, `iris_query_funnel`, `iris_get_errors`, `iris_manage_flags`, `iris_run_sql`) for Claude Code, Cursor, and Antigravity.
 
+**[Try the live demo](https://demo.iris-analytics.site/)**, with sample data and no sign-up.
+
 ## Quickstart (3 Seconds to Demo, 60 Seconds to Production)
 
 ### Try locally with realistic seeded data (`--demo`)
