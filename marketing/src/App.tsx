@@ -1,14 +1,25 @@
 import { useState } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { InteractiveDemo } from "./components/InteractiveDemo";
-import { StackCalculator } from "./components/StackCalculator";
 
 const QUICKSTART_TABS = [
   {
+    id: "docker",
+    label: "1. Run Iris",
+    file: "terminal",
+    code: `# Try it with sample data, then open http://localhost:8080
+docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo
+
+# Ready to use it for real? Run this, then open the setup link in the logs
+docker run -d --name iris -p 8080:8080 -v iris-data:/app/data \\
+  ghcr.io/vatsalp117/iris:latest
+docker logs iris`,
+  },
+  {
     id: "script",
-    label: "<script /t.js>",
+    label: "2. Add the script",
     file: "index.html",
-    code: `<!-- Zero bundler. Served directly from your Iris binary. -->
+    code: `<!-- Paste this into your site. -->
 <script
   defer
   src="https://analytics.yourdomain.com/t.js"
@@ -16,14 +27,14 @@ const QUICKSTART_TABS = [
   data-errors="true"
 ></script>
 
-<!-- Declarative custom events with zero JS: -->
+<!-- Track a button click without writing JavaScript: -->
 <button data-iris-event="signup_clicked" data-iris-prop-plan="pro">
   Start free
 </button>`,
   },
   {
     id: "sdk",
-    label: "TypeScript SDK",
+    label: "Or use the npm package",
     file: "analytics.ts",
     code: `import { Iris } from "iris-analytics";
 
@@ -39,27 +50,12 @@ iris.track("checkout_completed", { plan: "pro", billing: "annual" });
 
 await iris.loadFlags();
 if (iris.isFeatureEnabled("new-pricing")) {
-  // Deterministic rollout evaluated in 946 ns
+  // Show the new pricing page
 }`,
   },
   {
-    id: "docker",
-    label: "Docker (1 command)",
-    file: "terminal",
-    code: `# 1. Try Iris locally in 3 seconds with realistic seeded data:
-docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo
-
-# 2. Production self-host (auto-generates admin token & prints 1-click setup URL):
-docker run -d --name iris -p 8080:8080 -v iris-data:/app/data \\
-  ghcr.io/vatsalp117/iris:latest
-
-# Or deploy on Dokploy / Coolify / Portainer with deploy/dokploy-compose.yml
-# Backup your entire analytics + flags + funnels database:
-cp /var/lib/docker/volumes/iris-data/_data/iris.db ./iris-backup.db`,
-  },
-  {
     id: "mcp",
-    label: "MCP (AI Editors)",
+    label: "Connect your AI editor",
     file: "mcp.json",
     code: `{
   "mcpServers": {
@@ -71,8 +67,7 @@ cp /var/lib/docker/volumes/iris-data/_data/iris.db ./iris-backup.db`,
     }
   }
 }
-// 1-click Copy MCP JSON is built into Iris Dashboard → Settings.
-// Works over HTTPS with any remote VPS/Dokploy deploy (no local binary).`,
+// Iris fills this in for you under Dashboard → Settings.`,
   },
 ] as const;
 
@@ -89,9 +84,8 @@ export default function App() {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <a href="/#demo">Live Demo</a>
-            <a href="/#calculator">Stack Cost</a>
-            <a href="/#features">Product OS</a>
+            <a href="/#demo">Preview</a>
+            <a href="/#features">Features</a>
             <a href="/#compare">Compare</a>
             <Link to="/docs">Docs</Link>
           </nav>
@@ -114,7 +108,7 @@ export default function App() {
       <footer className="footer">
         <div className="wrap footer-inner">
           <div>
-            <strong>Iris Analytics</strong> · MIT Licensed · One 13 MB Go binary + SQLite WAL
+            <strong>Iris Analytics</strong> · Free and open source (MIT)
           </div>
           <div style={{ display: "flex", gap: 18 }}>
             <Link to="/docs">Documentation</Link>
@@ -129,7 +123,7 @@ export default function App() {
 
 export function Home() {
   const [heroCopied, setHeroCopied] = useState(false);
-  const [qsTab, setQsTab] = useState<string>("script");
+  const [qsTab, setQsTab] = useState<string>("docker");
   const [qsCopied, setQsCopied] = useState(false);
 
   const activeSnippet = QUICKSTART_TABS.find((t) => t.id === qsTab) ?? QUICKSTART_TABS[0];
@@ -151,20 +145,19 @@ export function Home() {
       {/* HERO */}
       <section className="hero">
         <div className="wrap">
-          <div className="eyebrow">Open-Source Product OS · 13 MB Go Binary · Zero ClickHouse</div>
+          <div className="eyebrow">Open source · Self-hosted · Free</div>
           <h1>
-            80% of PostHog.<br />
-            <span className="hero-accent">One Go binary. One SQLite file.</span>
+            The PostHog essentials.<br />
+            <span className="hero-accent">In one small app you own.</span>
           </h1>
           <p className="hero-sub">
-            Web analytics, bounce rate, custom event properties, multi-step funnels, real-user Core Web Vitals,
-            sub-microsecond feature flags, error tracking, IrisQL, and a native MCP server — running happily on a
-            <strong> $5 VPS</strong> and backing up with <code>cp</code>.
+            See your traffic, where people drop off, what breaks, and which pages are slow. Roll out new features
+            safely, too. Iris runs on a <strong>$5 server</strong>, and your data stays with you.
           </p>
 
           <div className="hero-cta-row">
-            <a href="#demo" className="btn btn-violet">Play with live demo ↓</a>
-            <Link to="/docs#self-hosting" className="btn btn-primary">Deploy in 60s →</Link>
+            <a href="#demo" className="btn btn-violet">See how it looks ↓</a>
+            <Link to="/docs#self-hosting" className="btn btn-primary">Install Iris →</Link>
             <button type="button" className="cmd-copy" onClick={copyHeroCmd}>
               <span style={{ color: "#8d82ff" }}>$</span>
               <span>docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo</span>
@@ -176,20 +169,20 @@ export function Home() {
 
           <div className="proof-bar">
             <div className="proof-cell">
-              <strong>92,300 ev/s</strong>
-              <span>Batched SQLite WAL ingest (Apple M4)</span>
+              <strong>1 command</strong>
+              <span>to install</span>
             </div>
             <div className="proof-cell">
-              <strong>946 ns</strong>
-              <span>Feature flag eval from Go RAM cache</span>
+              <strong>$5 a month</strong>
+              <span>is enough server to start</span>
             </div>
             <div className="proof-cell">
-              <strong>13 MB</strong>
-              <span>Single binary (dashboard + /t.js + MCP)</span>
+              <strong>No cookies</strong>
+              <span>and no IP addresses stored</span>
             </div>
             <div className="proof-cell">
-              <strong>0 rows</strong>
-              <span>Oracle discrepancy in Reliability Lab</span>
+              <strong>Free</strong>
+              <span>and open source, MIT licensed</span>
             </div>
           </div>
 
@@ -197,38 +190,25 @@ export function Home() {
         </div>
       </section>
 
-      {/* STACK-COLLAPSE CALCULATOR */}
-      <section id="calculator" className="section">
-        <div className="wrap">
-          <div className="eyebrow">01 / Skip the cluster tax</div>
-          <h2>Self-hosting shouldn’t require a DevOps team.</h2>
-          <p className="section-sub">
-            Great analytics platforms got buried under ClickHouse, Kafka, Zookeeper, Redis, and 16 GB RAM minimums.
-            Iris replaces the entire cluster with one binary and one WAL-mode SQLite file.
-          </p>
-          <StackCalculator />
-        </div>
-      </section>
-
-      {/* PRODUCT OS CAPABILITIES */}
+      {/* FEATURES */}
       <section id="features" className="section">
         <div className="wrap">
-          <div className="eyebrow">02 / Everything shipped in the binary</div>
-          <h2>Way more than a pageview counter.</h2>
+          <div className="eyebrow">Features</div>
+          <h2>Everything you need to understand your product.</h2>
           <p className="section-sub">
-            Every feature below is actually built and tested in this repository — no vaporware mockups.
+            One install gives you all of it. No plugins, add-ons, or paid tiers.
           </p>
 
           <div className="grid-4">
             {[
-              { tag: "TRAFFIC", title: "Cross-Filtered Overview", desc: "Pageviews, visitors, sessions, bounce rate, avg duration, entry/exit pages, deploy markers, and hourly 24h charts." },
-              { tag: "FUNNELS", title: "Multi-Step Funnels", desc: "Ordered conversion across pageviews and custom events with drop-off counts, median time-to-convert, and saved funnels." },
-              { tag: "PROPERTIES", title: "JSON Property Breakdowns", desc: "Pass { plan: 'pro', source: 'hero' } on any custom event and inspect value distributions automatically via json_each." },
-              { tag: "FLAGS", title: "Feature Flags (946 ns)", desc: "Deterministic SHA-256 percentage rollouts, path targeting, and allow/deny overrides evaluated from Go RAM." },
-              { tag: "PERFORMANCE", title: "Real-User Core Web Vitals", desc: "p75 LCP, INP, and CLS with route-level severity scoring and 1-click AI coding-agent fix prompts." },
-              { tag: "ERRORS", title: "Frontend Error Tracking", desc: "Catch uncaught exceptions, unhandled rejections, and rage clicks grouped by fingerprint with stack samples." },
-              { tag: "IRISQL", title: "Read-Only SQL Explorer", desc: "Query your own SQLite events directly from the browser (PRAGMA query_only=ON, 2s timeout) and export CSV." },
-              { tag: "AI-NATIVE", title: "Remote & Local MCP Server", desc: <>Connect Claude Code, Cursor, or Antigravity over HTTPS via <code>POST /mcp</code> (1-click copy in Settings) or local <code>iris-server mcp</code>.</> },
+              { tag: "TRAFFIC", title: "Web analytics", desc: "See visitors, top pages, referrers, and bounce rate. Click anything to filter by it." },
+              { tag: "FUNNELS", title: "Funnels", desc: "See how many people go from landing page to signup, and where the rest leave." },
+              { tag: "EVENTS", title: "Custom events", desc: "Track signups, clicks, and purchases, and break them down by plan, source, or anything else." },
+              { tag: "FLAGS", title: "Feature flags", desc: "Release to 10% of visitors first. Turn it off without a deploy if something goes wrong." },
+              { tag: "SPEED", title: "Page speed", desc: "Find the pages that feel slow to real visitors, and get a prompt to help your AI editor fix them." },
+              { tag: "ERRORS", title: "Error tracking", desc: "Catch the JavaScript errors your visitors hit, grouped so you can fix the common ones first." },
+              { tag: "SQL", title: "Ask your own questions", desc: "Query your data with SQL in the dashboard and export the results as CSV." },
+              { tag: "AI", title: "Works with your AI editor", desc: "Connect Claude Code or Cursor and ask about your traffic in plain English." },
             ].map((item) => (
               <article key={item.title} className="card">
                 <span className="pill pill-violet" style={{ fontSize: 11 }}>{item.tag}</span>
@@ -240,104 +220,91 @@ export function Home() {
         </div>
       </section>
 
-      {/* RELIABILITY LAB & ARCHITECTURE TRUTH */}
-      <section className="section section-dark">
-        <div className="wrap">
-          <div className="eyebrow" style={{ color: "#9c93ff" }}>03 / Architecture you can verify</div>
-          <h2>Raw facts stay true. Every dashboard view can be rebuilt.</h2>
-          <p className="section-sub">
-            Iris writes every incoming event into an append-only SQLite <code>events</code> table with idempotency keys.
-            Sessions and daily rollups are rebuildable projections verified by our deterministic Go Reliability Lab.
-          </p>
-
-          <div className="grid-3">
-            <div className="card-dark">
-              <div className="mono" style={{ color: "#9c93ff", fontSize: 12 }}>DETERMINISTIC ORACLE</div>
-              <h3 style={{ margin: "8px 0" }}>Numbers proved row-for-row</h3>
-              <p style={{ margin: 0, fontSize: 14, color: "var(--dark-muted)" }}>
-                <code>iris-lab</code> generates deterministic traffic manifests, injects restarts & disk-full faults, and reconciles every API aggregate against raw SQLite rows.
-              </p>
-            </div>
-            <div className="card-dark">
-              <div className="mono" style={{ color: "#4ade80", fontSize: 12 }}>HYBRID PROJECTIONS</div>
-              <h3 style={{ margin: "8px 0" }}>Fast under live load</h3>
-              <p style={{ margin: 0, fontSize: 14, color: "var(--dark-muted)" }}>
-                Finalized days read from materialized rollups while unprojected tail events union cleanly — giving sub-millisecond reads without stale numbers.
-              </p>
-            </div>
-            <div className="card-dark">
-              <div className="mono" style={{ color: "#fbbf24", fontSize: 12 }}>ZERO LOCK-IN</div>
-              <h3 style={{ margin: "8px 0" }}>Your data is one file</h3>
-              <p style={{ margin: 0, fontSize: 14, color: "var(--dark-muted)" }}>
-                No proprietary cloud export APIs. Copy <code>iris.db</code> to S3, R2, or your laptop, open it in any SQLite client, or replay projections with one command.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* HONEST COMPARISON + WHEN NOT TO USE IRIS */}
+      {/* COMPARISON */}
       <section id="compare" className="section">
         <div className="wrap">
-          <div className="eyebrow">04 / Radical honesty</div>
-          <h2>How Iris compares — and when NOT to use us.</h2>
+          <div className="eyebrow">Compare</div>
+          <h2>How Iris compares.</h2>
           <p className="section-sub">
-            We love PostHog, Plausible, and Umami. Here is the honest trade-off table so you pick the right tool in 10 seconds.
+            PostHog, Umami, Plausible, and GA4 are good tools. Here is where each one fits.
           </p>
 
           <div className="compare-wrap">
             <table className="compare-table">
               <thead>
                 <tr>
-                  <th>Dimension</th>
+                  <th></th>
                   <th className="iris-col">Iris Analytics</th>
                   <th>PostHog (Self-Host)</th>
+                  <th>Umami (Self-Host)</th>
                   <th>Plausible (Self-Host)</th>
                   <th>GA4</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Self-host footprint</td>
-                  <td className="iris-col">1 Go binary + SQLite (~40 MB RAM)</td>
-                  <td>14+ containers (16+ GB RAM)</td>
-                  <td>Elixir + ClickHouse + Postgres</td>
-                  <td>SaaS only (Google cloud)</td>
+                  <td>What you run</td>
+                  <td className="iris-col">One app, about 40 MB of memory</td>
+                  <td>14+ containers, 16 GB of memory</td>
+                  <td>App + Postgres</td>
+                  <td>App + ClickHouse + Postgres</td>
+                  <td>Nothing, Google hosts it</td>
                 </tr>
                 <tr>
-                  <td>Funnels & Event Properties</td>
-                  <td className="iris-col">Built in</td>
-                  <td>Built in (very deep)</td>
-                  <td>Basic funnels</td>
-                  <td>Built in (complex)</td>
+                  <td>Who holds the data</td>
+                  <td className="iris-col">You</td>
+                  <td>You</td>
+                  <td>You</td>
+                  <td>You</td>
+                  <td>Google</td>
                 </tr>
                 <tr>
-                  <td>Feature Flags & Error Tracking</td>
-                  <td className="iris-col">Built in (946 ns flags)</td>
-                  <td>Built in (+ session replay)</td>
+                  <td>Funnels</td>
+                  <td className="iris-col">Yes</td>
+                  <td>Yes, more advanced</td>
+                  <td>Yes</td>
+                  <td>Paid cloud only</td>
+                  <td>Yes</td>
+                </tr>
+                <tr>
+                  <td>Feature flags</td>
+                  <td className="iris-col">Yes</td>
+                  <td>Yes</td>
                   <td>No</td>
                   <td>No</td>
+                  <td>No</td>
                 </tr>
                 <tr>
-                  <td>Core Web Vitals (LCP/INP/CLS)</td>
-                  <td className="iris-col">Built in + AI Fix Prompts</td>
-                  <td>Web Vitals plugin</td>
+                  <td>Error tracking</td>
+                  <td className="iris-col">Yes</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                  <td>No</td>
+                  <td>No</td>
+                </tr>
+                <tr>
+                  <td>Page speed from real visitors</td>
+                  <td className="iris-col">Yes</td>
+                  <td>Yes</td>
+                  <td>Yes</td>
                   <td>No</td>
                   <td>Manual setup</td>
                 </tr>
                 <tr>
-                  <td>SQL Explorer + Native MCP</td>
-                  <td className="iris-col">IrisQL + <code>iris-server mcp</code></td>
-                  <td>HogQL + MCP</td>
+                  <td>SQL in the dashboard</td>
+                  <td className="iris-col">Yes</td>
+                  <td>Yes</td>
                   <td>No</td>
-                  <td>BigQuery export</td>
+                  <td>No</td>
+                  <td>Through BigQuery</td>
                 </tr>
                 <tr>
-                  <td>Backup & Migration</td>
-                  <td className="iris-col"><code>cp iris.db backup.db</code></td>
-                  <td>ClickHouse + PG ops</td>
-                  <td>ClickHouse + PG ops</td>
-                  <td>Locked to Google</td>
+                  <td>Session replay</td>
+                  <td className="iris-col">No</td>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                  <td>No</td>
                 </tr>
               </tbody>
             </table>
@@ -345,12 +312,22 @@ export function Home() {
 
           <div className="card" style={{ marginTop: 22, borderLeft: "4px solid var(--amber)", background: "var(--surface)" }}>
             <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--amber)", marginBottom: 6 }}>
-              WHEN NOT TO USE IRIS YET
+              WHEN TO PICK SOMETHING ELSE
             </div>
             <p style={{ margin: 0, fontSize: 14.5, color: "var(--muted)" }}>
-              Don’t pick Iris if you ingest <strong>50M+ events/day</strong>, need enterprise SSO/RBAC/HIPAA BAAs today, or require full DOM video session replay — go use <strong>PostHog Cloud</strong>, they’re awesome at that scale.
-              Pick Iris if you want <strong>80% of that product-engineering superpower</strong> in a single binary you can deploy in 60 seconds, understand in an afternoon, and run on a $5 VPS forever.
+              If you need session replay, single sign-on, or HIPAA compliance, or you handle tens of millions of events a day,
+              <strong> PostHog Cloud</strong> is a better fit. For most side projects, startups, and small teams, Iris covers what you need.
             </p>
+          </div>
+          <div className="hero-cta-row" style={{ marginTop: 28, marginBottom: 0 }}>
+            <strong>Try it with sample data:</strong>
+            <button type="button" className="cmd-copy" onClick={copyHeroCmd}>
+              <span style={{ color: "#8d82ff" }}>$</span>
+              <span>docker run -p 8080:8080 ghcr.io/vatsalp117/iris:latest --demo</span>
+              <span className="pill pill-violet" style={{ padding: "2px 7px", fontSize: 11 }}>
+                {heroCopied ? "Copied ✓" : "Copy"}
+              </span>
+            </button>
           </div>
         </div>
       </section>
@@ -358,10 +335,10 @@ export function Home() {
       {/* DEVELOPER QUICKSTART */}
       <section id="developers" className="section">
         <div className="wrap">
-          <div className="eyebrow">05 / Zero-friction DX</div>
-          <h2>Drop in one script tag, npm package, or MCP config.</h2>
+          <div className="eyebrow">Get started</div>
+          <h2>Up and running in two steps.</h2>
           <p className="section-sub">
-            Every snippet below is tested against the live v3 backend. No broken defaults. HTTP <code>202 Accepted</code>.
+            Run Iris on your server, then add one script to your site.
           </p>
 
           <div className="demo-tabs" style={{ marginBottom: 14 }}>
@@ -379,7 +356,7 @@ export function Home() {
 
           <div className="code-box">
             <div className="code-head">
-              <span>{activeSnippet.file} · POST /api/event → 202 Accepted</span>
+              <span>{activeSnippet.file}</span>
               <button type="button" className="btn btn-violet btn-sm" onClick={copyQuickstart}>
                 {qsCopied ? "Copied ✓" : "Copy full snippet"}
               </button>

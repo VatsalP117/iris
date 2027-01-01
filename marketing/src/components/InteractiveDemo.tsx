@@ -39,14 +39,14 @@ export function InteractiveDemo() {
   return (
     <div id="demo" className="demo-frame">
       <div className="demo-topbar">
-        <div className="demo-tabs" role="tablist" aria-label="Interactive Iris Product OS demo">
+        <div className="demo-tabs" role="tablist" aria-label="Interactive Iris preview">
           {([
             ["overview", "01 Overview"],
             ["funnels", "02 Funnels"],
             ["flags", "03 Feature Flags"],
             ["vitals", "04 Web Vitals"],
-            ["sql", "05 IrisQL"],
-            ["mcp", "06 MCP Agent"],
+            ["sql", "05 SQL"],
+            ["mcp", "06 AI Editor"],
           ] as [DemoTab, string][]).map(([id, label]) => (
             <button
               key={id}
@@ -61,7 +61,7 @@ export function InteractiveDemo() {
           ))}
         </div>
         <div className="pill pill-green">
-          <span>●</span> 19 online now · Live Playground
+          Interactive preview · Sample data
         </div>
       </div>
 
@@ -102,7 +102,7 @@ export function InteractiveDemo() {
             <div className="grid-2">
               <div>
                 <div className="mono" style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 6 }}>
-                  TOP PAGES (REAL-TIME CROSS-FILTERED)
+                  TOP PAGES
                 </div>
                 <table className="mini-table">
                   <thead><tr><th>Path</th><th style={{ textAlign: "right" }}>Views</th></tr></thead>
@@ -118,7 +118,7 @@ export function InteractiveDemo() {
               </div>
               <div>
                 <div className="mono" style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 6 }}>
-                  TOP REFERRERS — CLICK ANY ROW TO CROSS-FILTER ↓
+                  TOP REFERRERS — CLICK A ROW TO FILTER ↓
                 </div>
                 <table className="mini-table">
                   <thead><tr><th>Source</th><th style={{ textAlign: "right" }}>Visitors</th></tr></thead>
@@ -145,7 +145,7 @@ export function InteractiveDemo() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
               <div>
                 <strong>Launch Signup Funnel</strong>
-                <div className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>Ordered conversion within 30m window · computed directly over raw events</div>
+                <div className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>Ordered conversion within 30m window</div>
               </div>
               <span className="pill pill-violet">14.2% end-to-end</span>
             </div>
@@ -174,14 +174,14 @@ export function InteractiveDemo() {
             <div>
               <strong>new-checkout-flow</strong>
               <p style={{ fontSize: 13.5, color: "var(--muted)", margin: "4px 0 12px" }}>
-                Drag rollout percentage or change visitor ID — evaluated in <strong>946 ns</strong> from Go RAM cache.
+                Choose how many visitors get the new checkout. Change the visitor ID to see who is included.
               </p>
               <label className="mono" style={{ display: "block", fontSize: 12, marginBottom: 6 }}>
                 Rollout percentage: <strong>{rollout}%</strong>
               </label>
               <input type="range" min={0} max={100} value={rollout} onChange={(e) => setRollout(Number(e.target.value))} style={{ width: "100%", marginBottom: 14 }} />
               <label className="mono" style={{ display: "block", fontSize: 12, marginBottom: 6 }}>
-                Test distinct_id (deterministic bucket #{userBucket}):
+                Visitor ID:
               </label>
               <input
                 value={testUser}
@@ -224,13 +224,13 @@ export function InteractiveDemo() {
           <div className="grid-2">
             <div className="code-box">
               <div className="code-head">
-                <span>IrisQL (PRAGMA query_only = ON)</span>
+                <span>SQL query</span>
                 <button
                   type="button"
                   className="btn btn-violet btn-sm"
                   onClick={() => setSqlOutput([["/pricing", "5120", "3910"], ["/docs", "9640", "6812"], ["/", "18420", "11204"]])}
                 >
-                  Run (0.8ms)
+                  Run
                 </button>
               </div>
               <pre>{`SELECT pathname,
@@ -261,8 +261,7 @@ ORDER BY views DESC;`}</pre>
         {tab === "mcp" && (
           <div className="code-box">
             <div className="code-head">
-              <span>iris-server mcp · Claude Code / Cursor / Antigravity</span>
-              <span className="pill pill-green">7 native tools</span>
+              <span>Claude Code, Cursor, and other AI editors</span>
             </div>
             <pre>{`You: "Did Tuesday's deploy hurt LCP or signup funnel conversion?"
 

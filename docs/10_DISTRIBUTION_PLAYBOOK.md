@@ -11,7 +11,7 @@ Developers have an instant radar for AI-generated hype. Using an LLM to auto-rep
 Meanwhile, building open-source, MIT-licensed devtools with no immediate monetization pressure is an **unfair advantage**: it builds **founder distribution capital** (GitHub stars, developer trust, inbound DMs) that compounds across every product or SaaS you build later.
 
 **The repeatable formula:**
-1. Own a razor-sharp 1-sentence wedge (*"80% of PostHog in a single 13 MB Go + SQLite binary"*).
+1. Own a razor-sharp 1-sentence wedge (*"The PostHog essentials in one small app you host yourself"*).
 2. Place the product inside catalogs where self-hosters and developers already browse.
 3. Lead every public post with **verifiable engineering proof** (benchmarks, live demo, honest trade-offs) — never generic pitch copy.
 4. Use LLMs ethically as a **signal-listening radar** and **code-verified content factory**, while keeping every community interaction genuinely human.
@@ -42,7 +42,7 @@ Before promoting on social feeds, place Iris in high-intent discovery surfaces:
 Developers ignore *"Check out my new analytics tool!"* They stop scrolling for verifiable technical artifacts:
 
 1. **Show HN (Tue–Thu, 8:00–10:00 AM US Eastern)**
-   - **Title:** `Show HN: Iris – 80% of PostHog in a single 13 MB Go + SQLite binary (92k ev/s)`
+   - **Title:** `Show HN: Iris – Self-hosted product analytics in a single Go binary`
    - **First comment:** Radical PostHog-style honesty — explain the SQLite WAL + hybrid projection architecture, share real Apple M4 benchmarks (`92,300 ev/s` batch ingest, `946 ns` flag evaluation), link the live zero-signup demo, and explicitly list what Iris does **not** do yet (50M+ events/day clusters, enterprise SSO/HIPAA, full video session replay).
 2. **`r/selfhosted`**
    - Lead with an Ink Dark Mode screenshot + **"1 binary, ~40 MB RAM, backup via `cp iris.db`, zero ClickHouse/Kafka."**

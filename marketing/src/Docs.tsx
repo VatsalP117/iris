@@ -23,7 +23,7 @@ function CodeBlock({ title, code }: { title: string; code: string }) {
   );
 }
 
-const AI_INSTALL_PROMPT = `Install Iris Analytics (self-hosted single-binary Product OS) in this project:
+const AI_INSTALL_PROMPT = `Install Iris Analytics (self-hosted product analytics) in this project:
 1. Install \`iris-analytics\` (npm) OR add \`<script defer src="https://YOUR_IRIS_HOST/t.js" data-site="YOUR_SITE_ID" data-errors="true"></script>\`.
 2. If using React / Next.js App Router, create a client component that initializes \`new Iris({ host, siteId, autocapture: { pageviews: true, webvitals: true, errors: true }, batching: { maxSize: 10, flushInterval: 5000 } })\` and calls \`iris.start()\` inside \`useEffect\` (returning \`() => iris.stop()\`).
 3. Use named export \`import { Iris } from "iris-analytics"\` (never default export).
@@ -37,7 +37,7 @@ export default function Docs() {
     <div className="wrap docs-layout">
       <aside className="docs-sidebar" aria-label="Documentation sections">
         <div className="mono" style={{ fontSize: 11, color: "var(--muted)", padding: "0 10px 6px", fontWeight: 700 }}>
-          IRIS v3 DOCS
+          IRIS DOCS
         </div>
         <a href="#self-hosting">1. Self-Hosting</a>
         <a href="#script-tag">2. Drop-in Script (/t.js)</a>
@@ -46,17 +46,17 @@ export default function Docs() {
         <a href="#funnels-sql">5. Funnels & IrisQL</a>
         <a href="#mcp">6. Native MCP Server</a>
         <a href="#api">7. HTTP API Reference</a>
-        <a href="#privacy">8. Honest Privacy Model</a>
+        <a href="#privacy">8. Privacy</a>
       </aside>
 
       <article className="docs-content">
         <div style={{ marginBottom: 32 }}>
-          <div className="eyebrow">Documentation · v3 Product OS</div>
+          <div className="eyebrow">Documentation</div>
           <h1 style={{ fontSize: "clamp(32px, 4vw, 48px)", letterSpacing: "-0.04em", margin: "8px 0 12px" }}>
             Build with Iris.
           </h1>
           <p style={{ color: "var(--muted)", margin: "0 0 18px" }}>
-            One 13 MB Go binary. One SQLite WAL database. Embedded React dashboard, <code>/t.js</code> tracker, and MCP server.
+            Run Iris on your server, add it to your site, and connect your AI editor.
           </p>
           <button
             type="button"
@@ -156,8 +156,8 @@ iris.track("checkout_completed", { plan: "enterprise", billing: "annual" });`}
         </section>
 
         <section id="flags">
-          <h2>4. Sub-Microsecond Feature Flags</h2>
-          <p>Create flags in the dashboard or via <code>POST /api/flags</code>. Evaluated from an in-memory Go cache (~946 ns/op) with deterministic SHA-256 rollout bucketing:</p>
+          <h2>4. Feature Flags</h2>
+          <p>Create flags in the dashboard or via <code>POST /api/flags</code>. Each visitor always gets the same result for a given rollout percentage:</p>
           <CodeBlock
             title="Evaluate in browser"
             code={`await iris.loadFlags();
@@ -223,7 +223,7 @@ if (iris.isFeatureEnabled("new-checkout")) {
         <section id="api">
           <h2>7. HTTP API Reference</h2>
           <CodeBlock
-            title="Core & v3 Product OS Endpoints"
+            title="Endpoints"
             code={`POST /api/event                      # Single event ingest (202 Accepted)
 POST /api/events                     # Batch ingest, max 50 (202 Accepted)
 GET  /t.js                           # Embedded zero-bundler tracker script
@@ -239,7 +239,7 @@ POST /api/funnels/query              # Ad-hoc multi-step conversion funnel
 GET|POST|DELETE /api/funnels         # Saved funnels
 
 GET|POST|DELETE /api/flags           # Feature flag CRUD
-GET  /api/flags/evaluate             # Deterministic flag evaluation (<1µs cached)
+GET  /api/flags/evaluate             # Evaluate flags for a visitor
 GET|POST|DELETE /api/annotations     # Deploy / release markers
 GET  /api/errors                     # Grouped frontend $exception reports
 POST /api/sql                        # Read-only IrisQL query runner
@@ -250,7 +250,7 @@ GET  /api/status | /healthz          # Database & projection lag health`}
         </section>
 
         <section id="privacy">
-          <h2>8. Honest Privacy Model</h2>
+          <h2>8. Privacy</h2>
           <p>
             Iris runs entirely on your infrastructure, never stores IP addresses or raw User-Agents, strips URL query strings and fragments before storage, and sets zero cookies.
           </p>
