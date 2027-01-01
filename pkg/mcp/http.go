@@ -46,12 +46,14 @@ func (s *Server) HTTPHandler(adminToken string) http.HandlerFunc {
 			return
 		}
 
-		if token != "" {
-			provided, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !ok || len(provided) != len(token) || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
-				http.Error(w, "Unauthorized: valid Authorization: Bearer token required", http.StatusUnauthorized)
-				return
-			}
+		if token == "" {
+			http.Error(w, "Set IRIS_ADMIN_TOKEN to use MCP over HTTP", http.StatusServiceUnavailable)
+			return
+		}
+		provided, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+			http.Error(w, "Unauthorized: valid Authorization: Bearer token required", http.StatusUnauthorized)
+			return
 		}
 
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
