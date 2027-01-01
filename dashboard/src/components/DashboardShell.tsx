@@ -43,7 +43,7 @@ const NAV_GROUPS: { label: string; items: { id: DashboardView; num: string; labe
         ],
     },
     {
-        label: "Product OS",
+        label: "Product",
         items: [
             { id: "vitals", num: "05", label: "Web Vitals", icon: "speed" },
             { id: "flags", num: "06", label: "Feature Flags", icon: "flag" },
@@ -100,7 +100,7 @@ export function DashboardShell({
                     </span>
                     <div>
                         <strong>Iris Analytics</strong>
-                        <small>Product OS · 1 Binary</small>
+                        <small>Product analytics</small>
                     </div>
                 </div>
 
