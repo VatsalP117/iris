@@ -26,7 +26,7 @@ Repository-declared/documented minimums:
 
 - Go 1.22 (`go.mod`);
 - Node 20+ in README; CI actually uses Node 22; Docker uses Node 20;
-- pnpm 10.28.2 in CI/root dependency;
+- pnpm 10.34.5 in CI/root dependency;
 - Task (optional convenience);
 - a C compiler/CGO toolchain for `go-sqlite3`;
 - Docker for container/k6 flows;
@@ -134,7 +134,7 @@ Root image:
 
 1. Node 20 Alpine installs global pnpm without a pinned global install command version, although lockfile/package constrain dependencies.
 2. Isolated dashboard workspace is installed/frozen and built.
-3. Go 1.24 Alpine downloads modules; GCC/musl support CGO; binary uses stripped flags.
+3. Go 1.26 Alpine downloads modules; GCC/musl support CGO; binary uses stripped flags.
 4. Latest Alpine runtime installs CA certs/tzdata, copies binary/assets, declares volume/port, and starts binary.
 
 Risks: base tags (`alpine:latest`, language major/minor tags) are mutable, no digest/SBOM/signing/non-root/healthcheck, Go build version differs from `go.mod` minimum and CI toolchain, and image build does not run tests.
