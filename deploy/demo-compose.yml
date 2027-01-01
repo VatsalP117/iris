@@ -1,0 +1,37 @@
+# Public read-only demo with sample data. Everything lives in memory and is
+# recreated every day, so the sample dates stay current.
+services:
+  iris-demo:
+    image: ghcr.io/vatsalp117/iris:latest
+    restart: always
+    command: ["timeout", "86400", "./iris-server"]
+    environment:
+      - IRIS_PUBLIC_DEMO=1
+      - DB_PATH=/demo/iris.db
+    tmpfs:
+      - /demo:size=128m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    networks: [dokploy-network]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.iris-demo-web.rule=Host(`demo.iris-analytics.site`)
+      - traefik.http.routers.iris-demo-web.entrypoints=web
+      - traefik.http.routers.iris-demo-web.middlewares=redirect-to-https@file
+      - traefik.http.routers.iris-demo.rule=Host(`demo.iris-analytics.site`)
+      - traefik.http.routers.iris-demo.entrypoints=websecure
+      - traefik.http.routers.iris-demo.tls.certresolver=letsencrypt
+      - traefik.http.routers.iris-demo.middlewares=iris-demo-limit
+      - traefik.http.middlewares.iris-demo-limit.ratelimit.average=20
+      - traefik.http.middlewares.iris-demo-limit.ratelimit.burst=60
+      - traefik.http.services.iris-demo.loadbalancer.server.port=8080
+
+networks:
+  dokploy-network:
+    external: true
