@@ -16,7 +16,7 @@ concurrency:
 env:
   NODE_VERSION: "24"
   NPM_VERSION: "11.19.0"
-  PNPM_VERSION: "10.28.2"
+  PNPM_VERSION: "10.34.5"
 
 jobs:
   release_plan:

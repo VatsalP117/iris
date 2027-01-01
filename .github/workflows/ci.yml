@@ -16,7 +16,7 @@ concurrency:
 
 env:
   NODE_VERSION: "22"
-  PNPM_VERSION: "10.28.2"
+  PNPM_VERSION: "10.34.5"
 
 jobs:
   go_checks:

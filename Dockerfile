@@ -1,7 +1,7 @@
 # Build dashboard + embedded /t.js tracker script.
 FROM node:22-alpine AS frontend-builder
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.5 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY dashboard/package.json ./dashboard/package.json
@@ -14,7 +14,7 @@ RUN pnpm --filter @iris/dashboard build && pnpm --filter iris-analytics build
 
 
 # Build single-binary Go API server (embeds dashboard/dist + web/dist/script.global.js).
-FROM golang:1.24-alpine AS backend-builder
+FROM golang:1.26-alpine AS backend-builder
 WORKDIR /app
 
 ENV CGO_ENABLED=1
