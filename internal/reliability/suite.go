@@ -350,6 +350,7 @@ func (s *LabServer) Start(ctx context.Context) error {
 		"DASHBOARD_DIR="+filepath.Join(s.WorkDir, "dashboard"),
 		"IRIS_LAB_PPROF=1",
 		"IRIS_ADMIN_TOKEN="+adminToken,
+		"IRIS_PUBLIC_DASHBOARD=1",
 	)
 	command.Stdout = s.logFile
 	command.Stderr = s.logFile

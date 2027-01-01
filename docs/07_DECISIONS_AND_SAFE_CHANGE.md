@@ -102,8 +102,8 @@ No formal ADR files were found. `iris_architecture.md` records architecture as a
 
 - **Status/date:** original inferred-site model replaced by v2 in 2026-08.
 - **Decision:** sites and domains are control-plane records. Ingestion requires a
-  registered site and matching URL hostname. Site mutation requires the
-  `IRIS_ADMIN_TOKEN`; reads and ingestion remain unauthenticated.
+  registered site and matching URL hostname. Dashboard APIs require the
+  `IRIS_ADMIN_TOKEN` (since v3.0.0); ingestion remains unauthenticated.
 - **Evidence:** `sites.go`, `ingest.go`, migration 001, API tests.
 - **Benefits:** explicit lifecycle/configuration, domain integrity, timezone and
   retention ownership, and a protected mutation surface.

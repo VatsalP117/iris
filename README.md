@@ -28,6 +28,8 @@ docker logs iris
 
 Iris automatically generates a persisted `IRIS_ADMIN_TOKEN` (`.iris_admin_token`), prints a clickable **1-Click Setup URL** (`http://localhost:8080/?setup_token=...`), and lets you register your first site inline with a live SSE event verifier (`Listening for first event…`).
 
+The dashboard is private. Open the setup link once to sign in, or paste the token. To let anyone view your reports, set `IRIS_PUBLIC_DASHBOARD=1`. Changes and SQL still need the token.
+
 Deploying on **Dokploy / Coolify / Portainer**? Paste [`deploy/dokploy-compose.yml`](deploy/dokploy-compose.yml).
 
 Or register a site via API:

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, SiteSummaryStat } from "../api";
+import { openLiveStream } from "../liveStream";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -74,18 +75,13 @@ export function SitesPage({
         }
         setVerifiedEvent(null);
         setTestError("");
-        const es = new EventSource(`/api/live?site_id=${encodeURIComponent(snippetSite.site_id)}`);
-        es.addEventListener("event", (e) => {
-            try {
-                const payload = JSON.parse((e as MessageEvent).data);
-                if (payload?.event) {
+        return openLiveStream(snippetSite.site_id, {
+            onMessage: (type, payload) => {
+                if (type === "event" && payload.event) {
                     setVerifiedEvent({ name: payload.event.event_name, path: payload.event.pathname });
                 }
-            } catch {
-                // ignore
-            }
+            },
         });
-        return () => es.close();
     }, [snippetSite]);
 
     async function sendTestEvent(site: SiteSummaryStat) {

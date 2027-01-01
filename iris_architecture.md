@@ -51,8 +51,8 @@ flowchart LR
 Before tracking, register the site and its allowed hostnames through
 `POST /api/sites`. This mutation requires
 `Authorization: Bearer <IRIS_ADMIN_TOKEN>` and is disabled when the environment
-variable is unset. Site listing, analytics reads, and event ingestion remain
-unauthenticated.
+variable is unset. Dashboard APIs need the same token. Event ingestion
+remains unauthenticated.
 
 For each event the server:
 

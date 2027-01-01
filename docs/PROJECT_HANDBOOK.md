@@ -58,11 +58,11 @@ views: overview, registered sites, custom events, and Web Vitals. In production,
 the dashboard and Go server ship in one image; SQLite lives on a mounted volume.
 A separate React/Nginx image serves marketing and public documentation.
 
-The most important caveat: **analytics reads, site listing, and browser ingestion
-remain unauthenticated and there is no rate limiting.** Site mutation is protected
-by `IRIS_ADMIN_TOKEN`; registered sites, versioned migrations, status/health,
+The most important caveat: **browser ingestion is unauthenticated and there
+is no rate limiting.** Dashboard APIs are protected by `IRIS_ADMIN_TOKEN` unless
+`IRIS_PUBLIC_DASHBOARD=1`; registered sites, versioned migrations, status/health,
 graceful shutdown, and retry-safe event identity now exist. Anyone who can reach
-the service can still read analytics or submit events for a known site/domain.
+the service can still submit events for a known site/domain.
 
 ## Architecture-review explanation
 

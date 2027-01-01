@@ -280,19 +280,20 @@ function buildParams(siteId: string, from: string, to: string, filter?: QueryFil
     return p.toString();
 }
 
+export class UnauthorizedError extends Error {}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(BASE + path, init);
+    const headers = new Headers(init?.headers);
+    const token = getStoredAdminToken();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const res = await fetch(BASE + path, { ...init, headers });
     if (!res.ok) {
         const text = (await res.text()).trim();
+        if (res.status === 401) throw new UnauthorizedError(text);
         throw new Error(text || `${path} → HTTP ${res.status}`);
     }
     if (res.status === 204) return undefined as T;
     return res.json();
-}
-
-function adminHeaders(): Record<string, string> {
-    const token = getStoredAdminToken();
-    return token ? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
 }
 
 export const api = {
@@ -312,14 +313,13 @@ export const api = {
     createSite: (site: { site_id: string; name: string; timezone: string; retention_days: number; domains: string[] }) =>
         request<SiteStat>(`/api/sites`, {
             method: "POST",
-            headers: adminHeaders(),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(site),
         }),
 
     deleteSite: (siteId: string) =>
         request<void>(`/api/sites?site_id=${encodeURIComponent(siteId)}`, {
             method: "DELETE",
-            headers: adminHeaders(),
         }),
 
     vitals: (siteId: string, from: string, to: string, signal?: AbortSignal) =>
@@ -406,6 +406,8 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ query, max_rows: maxRows }),
         }),
+
+    config: () => request<{ public_demo: boolean }>(`/api/config`),
 
     status: (signal?: AbortSignal) =>
         request<SystemStatus>(`/api/status`, { signal }),

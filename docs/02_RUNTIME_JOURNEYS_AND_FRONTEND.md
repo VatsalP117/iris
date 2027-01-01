@@ -172,9 +172,8 @@ Vitals view uses aggregate P75, distributions, score, and per-page data already 
 - **State:** local React state in `App`; EventsPage owns its query/result/selection/series state. No context/store.
 - **Data fetching/cache:** native fetch through `api.ts`; no caching, deduplication, revalidation, retry, timeout, schema validation, or persistence.
 - **Forms/validation:** search and select controls only; no server mutations. Validation is substring filtering.
-- **Authentication/authorization:** the UI has none. The API requires an admin
-  bearer token only for site mutation; site listing, analytics reads, and event
-  ingestion remain unauthenticated.
+- **Authentication/authorization:** the dashboard asks for the admin token and
+  sends it as a bearer token. Event ingestion remains unauthenticated.
 - **Loading/errors:** loading spinners/empty states exist; errors only reach console and old state may remain. No React Error Boundary.
 - **Components:** mostly presentational components receive typed props. `App` is a growing orchestrator and `EventsPage` mixes presentation/fetching.
 - **Styling:** one global CSS file with CSS variables/classes and inline styles. No formal shared design-system package.

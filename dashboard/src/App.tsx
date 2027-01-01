@@ -12,6 +12,7 @@ import {
     setStoredAdminToken,
     SiteStat,
     SiteSummaryStat,
+    UnauthorizedError,
     VitalDistribution,
     VitalStat,
 } from "./api";
@@ -24,9 +25,11 @@ import { FunnelsPage } from "./components/FunnelsPage";
 import { LivePage } from "./components/LivePage";
 import { OverviewPage } from "./components/OverviewPage";
 import { SettingsDialog, ThemeChoice } from "./components/SettingsDialog";
+import { SignIn } from "./components/SignIn";
 import { SitesPage } from "./components/SitesPage";
 import { SQLPage } from "./components/SQLPage";
 import { VitalsPage } from "./components/VitalsPage";
+import { openLiveStream } from "./liveStream";
 
 export type PresetKey = "24h" | "7d" | "30d" | "90d";
 
@@ -136,6 +139,8 @@ export default function App() {
     const [sites, setSites] = useState<SiteStat[]>([]);
     const [sitesLoading, setSitesLoading] = useState(true);
     const [sitesError, setSitesError] = useState("");
+    const [needsToken, setNeedsToken] = useState(false);
+    const [publicDemo, setPublicDemo] = useState(false);
     const [selectedSite, setSelectedSite] = useState<SiteStat | null>(null);
 
     const [overview, setOverview] = useState<OverviewResult | null>(null);
@@ -211,11 +216,16 @@ export default function App() {
         try {
             const items = (await api.sites()) ?? [];
             setSites(items);
+            setNeedsToken(false);
             setSelectedSite((prev) => {
                 const targetId = prev?.site_id || preferredSiteIdRef.current;
                 return items.find((s) => s.site_id === targetId) ?? items[0] ?? null;
             });
         } catch (err) {
+            if (err instanceof UnauthorizedError) {
+                setNeedsToken(true);
+                return;
+            }
             setSitesError(err instanceof Error ? err.message : "Unable to reach Iris backend");
         } finally {
             setSitesLoading(false);
@@ -224,43 +234,26 @@ export default function App() {
 
     useEffect(() => {
         loadSites();
+        api.config().then((config) => setPublicDemo(config.public_demo)).catch(() => setPublicDemo(false));
     }, [loadSites]);
 
     // Real-time SSE connection for selected site
     useEffect(() => {
         if (!selectedSite) return;
-        const es = new EventSource(`/api/live?site_id=${encodeURIComponent(selectedSite.site_id)}`);
-        es.onopen = () => setSseConnected(true);
-        es.onerror = () => setSseConnected(false);
-        es.addEventListener("init", (e) => {
-            try {
-                const payload = JSON.parse((e as MessageEvent).data);
-                setActiveNow(payload.active_now ?? 0);
-                setLiveEvents((payload.recent ?? []).slice().reverse());
-                setSseConnected(true);
-            } catch {
-                // ignore
-            }
-        });
-        es.addEventListener("event", (e) => {
-            try {
-                const payload = JSON.parse((e as MessageEvent).data);
+        const close = openLiveStream(selectedSite.site_id, {
+            onConnectionChange: setSseConnected,
+            onMessage: (type, payload) => {
+                if (type === "init") {
+                    setActiveNow(payload.active_now ?? 0);
+                    setLiveEvents((payload.recent ?? []).slice().reverse());
+                    return;
+                }
                 if (typeof payload.active_now === "number") setActiveNow(payload.active_now);
-                if (payload.event) setLiveEvents((prev) => [payload.event, ...prev].slice(0, 60));
-            } catch {
-                // ignore
-            }
-        });
-        es.addEventListener("pulse", (e) => {
-            try {
-                const payload = JSON.parse((e as MessageEvent).data);
-                if (typeof payload.active_now === "number") setActiveNow(payload.active_now);
-            } catch {
-                // ignore
-            }
+                if (type === "event" && payload.event) setLiveEvents((prev) => [payload.event, ...prev].slice(0, 60));
+            },
         });
         return () => {
-            es.close();
+            close();
             setSseConnected(false);
         };
     }, [selectedSite]);
@@ -364,6 +357,10 @@ export default function App() {
         return () => window.removeEventListener("keydown", onKey);
     }, [handlePreset, preset, toggleTheme]);
 
+    if (needsToken) {
+        return <SignIn onSignIn={loadSites} />;
+    }
+
     return (
         <DashboardShell
             view={view}
@@ -391,6 +388,12 @@ export default function App() {
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => (sitesError ? loadSites() : fetchActiveView())}>
                         Retry
                     </button>
+                </div>
+            )}
+
+            {publicDemo && (
+                <div className="card" style={{ padding: "10px 14px", marginBottom: 16, fontSize: 13.5 }}>
+                    This is a demo with sample data. <a href="https://iris-analytics.site/docs#self-hosting">Install Iris</a> to use it on your own site.
                 </div>
             )}
 
