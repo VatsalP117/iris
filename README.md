@@ -30,6 +30,24 @@ Iris automatically generates a persisted `IRIS_ADMIN_TOKEN` (`.iris_admin_token`
 
 The dashboard is private. Open the setup link once to sign in, or paste the token. To let anyone view your reports, set `IRIS_PUBLIC_DASHBOARD=1`. Changes and SQL still need the token.
 
+### Without Docker
+
+Download the file for your system from [Releases](https://github.com/VatsalP117/iris/releases/latest), unpack it, and run `./iris-server`. For example, on a Linux server:
+
+```bash
+curl -L https://github.com/VatsalP117/iris/releases/latest/download/iris-server-linux-amd64.tar.gz | tar xz
+./iris-server
+```
+
+### Back up your data
+
+```bash
+docker exec iris ./iris-server backup /app/data/backup.db
+docker cp iris:/app/data/backup.db ./iris-backup.db
+```
+
+This is safe while Iris is running. Do not copy `iris.db` directly, because recent events may be missing from the copy. To restore, stop Iris, remove `iris.db`, `iris.db-wal`, and `iris.db-shm`, then put the backup in place as `iris.db`.
+
 Deploying on **Dokploy / Coolify / Portainer**? Paste [`deploy/dokploy-compose.yml`](deploy/dokploy-compose.yml).
 
 Or register a site via API:
