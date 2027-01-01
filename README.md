@@ -1,15 +1,13 @@
 # Iris Analytics
 
-**80% of PostHog in a single 13 MB Go + SQLite binary.**
+**The PostHog essentials in one small app you host yourself.**
 
-Self-hosted, privacy-first Product OS: web analytics, bounce rate & session duration, click-to-cross-filter, custom events with JSON property breakdowns, multi-step funnels, real-user Core Web Vitals, sub-microsecond feature flags, frontend error tracking, read-only SQL explorer (**IrisQL**), real-time SSE live stream, and a built-in **MCP server** (`iris-server mcp`) — running comfortably on a $5 VPS and backing up with `cp`.
-
-> **Raw facts stay true. Every dashboard view can be rebuilt.**
+Traffic, funnels, custom events, feature flags, error tracking, page speed, and SQL access in one install. Iris runs on a $5 server, keeps your data with you, and connects to AI editors such as Claude Code and Cursor.
 
 ## What's Inside the Single Binary
 
-- **Go (`net/http`) + SQLite WAL Engine:** Serialized writer, concurrent read pool, in-memory site/domain/timezone & flag caches, hybrid projection fast-path, and deterministic Reliability Lab (`internal/reliability/`).
-- **Embedded React Dashboard (`embed.FS`):** Editorial Light + Ink Dark theme, `Cmd+K` command palette, URL-synced deep links, zero external Google Fonts, 9 Product OS views.
+- **Go (`net/http`) + SQLite WAL Engine:** Serialized writer, concurrent read pool, in-memory site/domain/timezone & flag caches, hybrid projection fast-path.
+- **Embedded React Dashboard (`embed.FS`):** Editorial Light + Ink Dark theme, `Cmd+K` command palette, URL-synced deep links, zero external Google Fonts, 9 views.
 - **Embedded Drop-In Tracker (`/t.js`) + npm SDK (`iris-analytics`):** SSR-safe TypeScript SDK with `autocapture` (pageviews, Core Web Vitals, JS errors, rage clicks), declarative `data-iris-event`, batch chunking (`<=50`), offline retry, and `iris.isFeatureEnabled()`.
 - **Built-In MCP Server (`POST /mcp` & `iris-server mcp`):** Remote Streamable HTTP MCP over HTTPS (with 1-click copy in Dashboard Settings) plus local stdio mode, exposing 7 live tools (`iris_list_sites`, `iris_get_overview`, `iris_get_vitals`, `iris_query_funnel`, `iris_get_errors`, `iris_manage_flags`, `iris_run_sql`) for Claude Code, Cursor, and Antigravity.
 
