@@ -70,7 +70,7 @@ export function SettingsDialog({ open, theme, onThemeChange, onClose }: Props) {
 
                 <div>
                     <label className="field-label" htmlFor="iris-admin-token-input">
-                        Admin Bearer Token (for Site Create / Delete)
+                        Admin Token
                     </label>
                     <div style={{ display: "flex", gap: 8 }}>
                         <input
@@ -86,7 +86,7 @@ export function SettingsDialog({ open, theme, onThemeChange, onClose }: Props) {
                         </button>
                     </div>
                     <p className="card-subtitle" style={{ marginTop: 6 }}>
-                        Stored locally in this browser only. Sent as Authorization: Bearer on site management requests.
+                        Stored locally in this browser only. It signs you in to this dashboard.
                     </p>
                 </div>
 
